@@ -3,7 +3,5 @@
   "identifier": "default",
   "description": "Capability mínima da janela principal",
   "windows": ["main"],
-  "permissions": [
-    "core:default"
-  ]
+  "permissions": []
 }
