@@ -1,51 +1,48 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
 import { invoke } from "@tauri-apps/api/core";
-import "./App.css";
+import { useState } from "react";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+const messages = {
+  idle: "Aguardando o primeiro teste.",
+  pending: "Aguardando a resposta do Rust…",
+  success: "Comunicação confirmada. O Rust respondeu ao teste.",
+  error: "Não foi possível confirmar a comunicação. Tente novamente.",
+};
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
+export default function App() {
+  const [status, setStatus] = useState<keyof typeof messages>("idle");
+
+  async function testConnection() {
+    if (status === "pending") return;
+
+    setStatus("pending");
+    try {
+      const reply = await invoke<string>("greet", { name: "React" });
+      setStatus(reply.trim() ? "success" : "error");
+    } catch {
+      setStatus("error");
+    }
   }
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
+    <main className="mx-auto flex min-h-dvh max-w-2xl flex-col justify-center gap-8 px-6 py-10">
+      <header>
+        <p className="mb-3 text-sm font-medium text-secondary">Em desenvolvimento</p>
+        <h1 className="text-4xl font-semibold tracking-tight">Dark Liquid Glass Windows</h1>
+        <p className="mt-3 text-secondary">Etapa 1.7 · Configuração do frontend</p>
+      </header>
 
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
+      <section aria-labelledby="connection-heading" className="rounded-xl bg-surface p-6">
+        <h2 id="connection-heading" className="text-xl font-semibold">Comunicação com o Rust</h2>
+        <p role="status" className="mt-2 text-secondary">{messages[status]}</p>
+        <button
+          type="button"
+          aria-disabled={status === "pending"}
+          onClick={testConnection}
+          className="mt-6 cursor-pointer rounded-md bg-primary px-4 py-2.5 font-semibold text-background hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary aria-disabled:cursor-wait"
+        >
+          Testar comunicação
+        </button>
+      </section>
     </main>
   );
 }
-
-export default App;
