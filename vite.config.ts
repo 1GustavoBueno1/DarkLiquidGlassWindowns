@@ -10,6 +10,17 @@ const host = loadEnv("development", false, "TAURI_").TAURI_DEV_HOST;
 export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
 
+  // Two HTML entries: the main window and the experimental `glass-lab`
+  // window (PoC 2.1.2). Each one gets its own JS/CSS bundle.
+  build: {
+    rolldownOptions: {
+      input: {
+        main: "index.html",
+        glassLab: "glass-lab.html",
+      },
+    },
+  },
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors

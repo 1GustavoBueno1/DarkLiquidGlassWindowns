@@ -16,6 +16,24 @@
         "title": "Dark Liquid Glass Windows",
         "width": 800,
         "height": 600
+      },
+      {
+        "label": "glass-lab",
+        "create": false,
+        "title": "Glass Lab — PoC 2.1.2 (experimental)",
+        "url": "glass-lab.html",
+        "width": 640,
+        "height": 240,
+        "x": 96,
+        "y": 96,
+        "transparent": true,
+        "decorations": false,
+        "shadow": false,
+        "resizable": false,
+        "maximizable": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": false,
+        "fullscreen": false
       }
     ],
     "security": {

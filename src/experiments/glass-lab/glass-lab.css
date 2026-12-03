@@ -1,0 +1,32 @@
+/*
+ * PoC 2.1.2 — estilos exclusivos da janela experimental `glass-lab`.
+ * Este arquivo não é carregado pela janela principal.
+ */
+@import "tailwindcss" source(".");
+
+@layer base {
+  /*
+   * Todas as camadas entre a janela nativa e o conteúdo precisam ser
+   * transparentes. Basta uma delas com fundo para cobrir o desktop.
+   *
+   * `color-scheme` não é declarado de propósito: com `color-scheme: dark`, o
+   * Chromium pode pintar a tela de fundo (canvas) do documento com uma cor
+   * escura, anulando a transparência do WebView2.
+   */
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: transparent;
+  }
+
+  html {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    color: var(--color-zinc-100);
+  }
+
+  body {
+    overflow: hidden;
+    user-select: none;
+  }
+}
