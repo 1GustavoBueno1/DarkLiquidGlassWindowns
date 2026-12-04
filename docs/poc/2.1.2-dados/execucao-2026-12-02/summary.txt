@@ -1,0 +1,133 @@
+﻿
+scenario metric         samples median   p95   max
+-------- ------         ------- ------   ---   ---
+A        cpu_app            300      0     0     0
+A        cpu_webview        300      0     0     0
+A        priv_app           300      0     0     0
+A        priv_webview       300      0     0     0
+A        procs              300      0     0     0
+A        handles            300      0     0     0
+A        cpu_dwm            300   1,52 3,056 4,591
+A        gpu3d_app          300      0     0     0
+A        gpu3d_webview      300      0     0     0
+A        gpuany_webview     300      0     0     0
+A        gpu3d_dwm          300  0,524 0,701 1,828
+A        gpuany_dwm         300  0,524 0,701 1,828
+A        gpu3d_system       300  2,646 2,993 3,342
+
+
+
+
+scenario metric         samples median    p95     max
+-------- ------         ------- ------    ---     ---
+Bpre     cpu_app            300      0      0       0
+Bpre     cpu_webview        300      0      0   0,775
+Bpre     priv_app           300   5,09  5,191   5,191
+Bpre     priv_webview       300 129,73 130,41 131,582
+Bpre     procs              300      7      7       7
+Bpre     handles            300   3834   3884    3895
+Bpre     cpu_dwm            300  1,518  3,047   6,098
+Bpre     gpu3d_app          300      0      0       0
+Bpre     gpu3d_webview      300      0      0       0
+Bpre     gpuany_webview     300      0      0       0
+Bpre     gpu3d_dwm          300  0,681  0,699   0,721
+Bpre     gpuany_dwm         300  0,681  0,699   0,721
+Bpre     gpu3d_system       300  2,658  3,107   3,301
+
+
+
+
+scenario metric         samples  median     p95     max
+-------- ------         -------  ------     ---     ---
+B        cpu_app            300       0       0       0
+B        cpu_webview        300       0       0   1,521
+B        priv_app           300   5,105   5,273   5,273
+B        priv_webview       300 136,648 137,223 138,395
+B        procs              300       7       7       7
+B        handles            300    3847    3894    3898
+B        cpu_dwm            300   1,518   3,049   5,338
+B        gpu3d_app          300       0       0       0
+B        gpu3d_webview      300       0       0       0
+B        gpuany_webview     300       0       0       0
+B        gpu3d_dwm          300   0,679   0,696   0,726
+B        gpuany_dwm         300   0,679   0,696   0,726
+B        gpu3d_system       300   2,689   3,109   3,418
+
+
+
+
+scenario metric         samples  median     p95     max
+-------- ------         -------  ------     ---     ---
+C        cpu_app            300       0       0       0
+C        cpu_webview        300       0       0   0,776
+C        priv_app           300   6,004    6,16    6,16
+C        priv_webview       300 167,645 168,754 169,934
+C        procs              300       8       8       8
+C        handles            300    4288    4339    4350
+C        cpu_dwm            300   1,518   3,053   6,086
+C        gpu3d_app          300       0       0       0
+C        gpu3d_webview      300       0       0       0
+C        gpuany_webview     300       0       0       0
+C        gpu3d_dwm          300   0,693   0,707   1,645
+C        gpuany_dwm         300   0,693   0,707   1,645
+C        gpu3d_system       300   2,532   3,141   3,685
+
+
+
+
+scenario metric         samples  median     p95    max
+-------- ------         -------  ------     ---    ---
+D        cpu_app            300       0       0      0
+D        cpu_webview        300       0       0  0,764
+D        priv_app           300   6,277   6,453  6,453
+D        priv_webview       300 150,637 151,699 151,91
+D        procs              300       7       7      7
+D        handles            300    3931    3967   3976
+D        cpu_dwm            300   1,518   3,794  4,582
+D        gpu3d_app          300       0       0      0
+D        gpu3d_webview      300       0       0      0
+D        gpuany_webview     300       0       0      0
+D        gpu3d_dwm          300   0,681   0,846  0,972
+D        gpuany_dwm         300   0,681   0,846  0,972
+D        gpu3d_system       300   2,619   3,135  3,583
+
+
+
+
+scenario metric         samples  median     p95     max
+-------- ------         -------  ------     ---     ---
+E0       cpu_app            300       0       0       0
+E0       cpu_webview        300       0       0   0,764
+E0       priv_app           300   4,988   5,137   5,137
+E0       priv_webview       300 131,438 131,887 132,375
+E0       procs              300       7       7       7
+E0       handles            300    3815    3861    3865
+E0       cpu_dwm            300   1,516   3,807   7,608
+E0       gpu3d_app          300       0       0       0
+E0       gpu3d_webview      300       0       0       0
+E0       gpuany_webview     300       0       0       0
+E0       gpu3d_dwm          300   1,481   1,525   1,568
+E0       gpuany_dwm         300   1,481   1,525   1,568
+E0       gpu3d_system       300    2,79   2,866   2,986
+
+
+
+
+scenario metric         samples  median     p95     max
+-------- ------         -------  ------     ---     ---
+E        cpu_app            300       0       0       0
+E        cpu_webview        300       0       0    0,76
+E        priv_app           300   6,414    6,57    6,57
+E        priv_webview       300 174,012 175,586 175,922
+E        procs              300       8       8       8
+E        handles            300    4320    4347    4351
+E        cpu_dwm            300   1,521   4,559   6,108
+E        gpu3d_app          300       0       0       0
+E        gpu3d_webview      300       0       0       0
+E        gpuany_webview     300       0       0       0
+E        gpu3d_dwm          300   1,521   1,568   1,583
+E        gpuany_dwm         300   1,521   1,568   1,583
+E        gpu3d_system       300   2,828     2,9   2,951
+
+
+

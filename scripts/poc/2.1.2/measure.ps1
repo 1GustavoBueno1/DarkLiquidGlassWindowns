@@ -4,162 +4,229 @@
   nativos do Windows (PDH, via Get-Counter). Não depende do código da aplicação.
 
 .DESCRIPTION
-  A cada amostra, identifica pelos próprios contadores (`ID Process` e
-  `Creating Process ID`) a árvore de processos da aplicação:
+  Identidade do processo monitorado:
+    -AppPid e -AppCreationTime (FILETIME UTC, registrado por quem iniciou o
+    processo) precisam corresponder ao processo real. O script abre um handle
+    próprio para o PID (impede a reutilização do PID durante a coleta), compara
+    o horário de criação e verifica, a cada amostra, se o processo continua em
+    execução. Divergência = falha de identidade (código 3), sem coleta.
 
-    app     = liquid-glass-windows.exe (PID informado em -AppPid)
-    webview = todos os descendentes do app (msedgewebview2.exe do app)
-    dwm     = dwm.exe (compartilhado por todo o sistema)
+  Grupos:
+    app     = processo -AppPid
+    webview = descendentes do app (Toolhelp, filtrados por horário de criação),
+              conferidos a cada amostra contra a árvore vista pelo PDH
+    dwm     = dwm.exe da sessão atual (compartilhado por todo o sistema)
 
-  Processos msedgewebview2.exe de outras aplicações são ignorados.
+  Validade: ver PocMetrics.psm1. Valores indisponíveis ficam vazios no CSV;
+  nunca são substituídos por zero.
 
   Unidades:
-    cpu_*    -> % de UM núcleo lógico (contador `% Processor Time`; 100 = 1 núcleo).
-                A máquina possui 16 núcleos lógicos: divida por 16 para % do total.
-    priv_*   -> MB de memória privada (`Private Bytes`).
-    gpu3d_*  -> % de utilização do motor 3D (`GPU Engine ... engtype_3D`), somada
-                entre os processos do grupo.
-    gpuany_* -> maior utilização entre todos os tipos de motor (soma por tipo).
+    cpu_*    -> % de UM núcleo lógico (`% Processor Time`; 100 = 1 núcleo).
+    priv_*   -> MiB (Private Bytes / 1.048.576).
+    gpu3d_*  -> % de utilização do motor 3D (`GPU Engine`), somada no grupo.
+    gpuany_* -> maior soma entre os tipos de motor do grupo.
+
+  Arquivos gerados em -OutDir (nunca sobrescritos):
+    <cenário>.csv          amostras (ponto decimal; vazio = indisponível)
+    <cenário>.summary.csv  esperadas/coletadas/válidas/inválidas, cobertura, estatísticas
+    <cenário>.status.json  status final, motivos, identidade, critérios
+    <cenário>.measure.log  log da coleta e erros do PDH
+
+  Códigos de saída:
+    0 = Sucesso, 1 = Falha, 2 = Incompleto, 3 = Falha de identidade.
 
 .EXAMPLE
-  .\measure.ps1 -Scenario B -AppPid 1234 -DurationSec 600 -OutDir .\resultados
-  .\measure.ps1 -Scenario A -DurationSec 600 -OutDir .\resultados   # sem app
+  .\measure.ps1 -Scenario B -AppPid 1234 -AppCreationTime 134094... -DurationSec 600 -OutDir .\run-x
+  .\measure.ps1 -Scenario A -DurationSec 600 -OutDir .\run-x   # sem app
 #>
 param(
   [Parameter(Mandatory)] [string]$Scenario,
   [int]$AppPid = 0,
+  [long]$AppCreationTime = 0,
   [int]$DurationSec = 600,
   [int]$IntervalSec = 2,
   [Parameter(Mandatory)] [string]$OutDir
 )
 
 $ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 3.0
+Import-Module (Join-Path $PSScriptRoot 'PocNative.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'PocMetrics.psm1') -Force
+
+$EXIT = @{ Sucesso = 0; Falha = 1; Incompleto = 2; Identidade = 3 }
+
+# Validação dos parâmetros antes de qualquer escrita: o nome do cenário compõe
+# nomes de arquivo.
+$paramError = $null
+if ($Scenario -notmatch '^[A-Za-z0-9_-]{1,32}$') { $paramError = "nome de cenário inválido: '$Scenario'" }
+elseif ($IntervalSec -lt 1 -or $IntervalSec -gt 60) { $paramError = "IntervalSec fora de 1..60: $IntervalSec" }
+elseif ($DurationSec -lt $IntervalSec -or $DurationSec -gt 86400) { $paramError = "DurationSec inválido: $DurationSec" }
+elseif ($AppPid -lt 0) { $paramError = "AppPid inválido: $AppPid" }
+elseif ($AppPid -gt 0 -and $AppCreationTime -le 0) { $paramError = 'AppCreationTime é obrigatório quando AppPid é informado' }
+if ($paramError) { Write-Error $paramError -ErrorAction Continue; exit $EXIT.Falha }
+
 New-Item -ItemType Directory -Force $OutDir | Out-Null
-
-# Em Windows localizado, o Get-Counter do PowerShell 5.1 só aceita os nomes no
-# idioma do sistema. Traduzimos pelo índice do Perflib (registro); contadores
-# sem tradução (ex.: GPU Engine) permanecem em inglês.
-$perflib = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Perflib'
-$english = (Get-ItemProperty "$perflib\009" -Name Counter).Counter
-$current = (Get-ItemProperty "$perflib\CurrentLanguage" -Name Counter).Counter
-$indexOf = @{}; for ($i = 0; $i -lt $english.Count - 1; $i += 2) { if (-not $indexOf.ContainsKey($english[$i + 1])) { $indexOf[$english[$i + 1]] = $english[$i] } }
-$nameOf = @{};  for ($i = 0; $i -lt $current.Count - 1; $i += 2) { $nameOf[$current[$i]] = $current[$i + 1] }
-function L([string]$en) { $n = $nameOf[$indexOf[$en]]; if ($n) { $n } else { $en } }
-
-$N = @{
-  id = L 'ID Process'; parent = L 'Creating Process ID'; cpu = L '% Processor Time'
-  priv = L 'Private Bytes'; handles = L 'Handle Count'; gpu = L 'Utilization Percentage'
+$paths = @{
+  csv = Join-Path $OutDir "$Scenario.csv"; summary = Join-Path $OutDir "$Scenario.summary.csv"
+  status = Join-Path $OutDir "$Scenario.status.json"; log = Join-Path $OutDir "$Scenario.measure.log"
 }
-$proc = L 'Process'
-$counters = @(
-  "\$proc(*)\$($N.id)", "\$proc(*)\$($N.parent)", "\$proc(*)\$($N.cpu)",
-  "\$proc(*)\$($N.priv)", "\$proc(*)\$($N.handles)", "\$(L 'GPU Engine')(*)\$($N.gpu)"
-)
-
-# Chave = caminho da instância, ex. "\\pc\processo(msedgewebview2#3)".
-# `InstanceName` não serve: processos homônimos chegam sem o sufixo "#n".
-function Get-InstanceMap($samples, [string]$name) {
-  $map = @{}
-  foreach ($s in $samples) {
-    if ($s.Path -like "*\$name") {
-      $map[$s.Path.Substring(0, $s.Path.LastIndexOf('\'))] = [double]$s.CookedValue
-    }
-  }
-  $map
+foreach ($p in $paths.Values) {
+  if (Test-Path -LiteralPath $p) { Write-Error "arquivo já existe, não será sobrescrito: $p" -ErrorAction Continue; exit $EXIT.Falha }
 }
+Set-PocLog $paths.log
 
+$expected = [math]::Max(2, [int][math]::Floor($DurationSec / $IntervalSec))
 $rows = New-Object System.Collections.Generic.List[object]
-$maxSamples = [math]::Max(2, [int]($DurationSec / $IntervalSec))
+$fatal = New-Object System.Collections.Generic.List[string]
+$identityFailure = $false
+$invalidated = @{}
+$pdhErrors = @()
+$appHandle = $null
+$app = $null
+$dwmPid = -1
+$startedAt = Get-Date
+$maxGapSec = 0.0
 
-Get-Counter -Counter $counters -SampleInterval $IntervalSec -MaxSamples $maxSamples -ErrorAction SilentlyContinue |
-  ForEach-Object {
-    $s = $_.CounterSamples
-    $ids     = Get-InstanceMap $s $N.id
-    $parents = Get-InstanceMap $s $N.parent
-    $cpu     = Get-InstanceMap $s $N.cpu
-    $priv    = Get-InstanceMap $s $N.priv
-    $handles = Get-InstanceMap $s $N.handles
+try {
+  # ---- identidade do processo monitorado
+  if ($AppPid -gt 0) {
+    try { $appHandle = [PocNative]::OpenForQuery($AppPid) }
+    catch { $identityFailure = $true; throw "PID $AppPid inexistente ou inacessível: $($_.Exception.Message)" }
+    $creation = [PocNative]::GetCreationTime($appHandle)
+    if ($creation -ne $AppCreationTime) {
+      $identityFailure = $true
+      throw "PID $AppPid tem horário de criação $creation, esperado $AppCreationTime (PID reutilizado ou processo diferente)"
+    }
+    if (-not [PocNative]::IsRunning($appHandle)) { $identityFailure = $true; throw "processo $AppPid já encerrado" }
+    $app = [ordered]@{ pid = $AppPid; creationTime = $creation; imagePath = [PocNative]::GetImagePath($appHandle) }
+    Write-PocLog INFO "[$Scenario] identidade confirmada: PID $AppPid, $($app.imagePath)"
+  }
+  $dwmPid = Get-DwmPid
 
-    # Árvore de processos da aplicação nesta amostra.
-    $tree = @{}
-    if ($AppPid -gt 0 -and $ids.Values -contains $AppPid) {
-      $tree[$AppPid] = $true
-      do {
-        $added = $false
-        foreach ($inst in $ids.Keys) {
-          $procId = [int]$ids[$inst]
-          if (-not $tree.ContainsKey($procId) -and $tree.ContainsKey([int]$parents[$inst])) {
-            $tree[$procId] = $true; $added = $true
-          }
-        }
-      } while ($added)
+  # ---- nomes dos contadores
+  # Em Windows localizado, o Get-Counter do PowerShell 5.1 só aceita os nomes no
+  # idioma do sistema. Traduzimos pelo índice do Perflib (registro); contadores
+  # sem tradução (ex.: GPU Engine) permanecem em inglês.
+  $perflib = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Perflib'
+  $english = (Get-ItemProperty "$perflib\009" -Name Counter).Counter
+  $current = (Get-ItemProperty "$perflib\CurrentLanguage" -Name Counter).Counter
+  $indexOf = @{}; for ($i = 0; $i -lt $english.Count - 1; $i += 2) { if (-not $indexOf.ContainsKey($english[$i + 1])) { $indexOf[$english[$i + 1]] = $english[$i] } }
+  $nameOf = @{};  for ($i = 0; $i -lt $current.Count - 1; $i += 2) { $nameOf[$current[$i]] = $current[$i + 1] }
+  function L([string]$en) { $idx = $indexOf[$en]; $n = if ($idx) { $nameOf[$idx] } else { $null }; if ($n) { $n } else { $en } }
+
+  $N = @{
+    id = L 'ID Process'; parent = L 'Creating Process ID'; cpu = L '% Processor Time'
+    priv = L 'Private Bytes'; handles = L 'Handle Count'; gpu = L 'Utilization Percentage'
+  }
+  $procObj = L 'Process'; $gpuObj = L 'GPU Engine'
+  $counters = @(
+    "\$procObj(*)\$($N.id)", "\$procObj(*)\$($N.parent)", "\$procObj(*)\$($N.cpu)",
+    "\$procObj(*)\$($N.priv)", "\$procObj(*)\$($N.handles)", "\$gpuObj(*)\$($N.gpu)"
+  )
+
+  $metricNames = @((Get-MetricDefinitions).name)
+  $header = @('t', 'scenario') + $metricNames + @('tree_pids', 'notes')
+  [IO.File]::WriteAllText($paths.csv, (ConvertTo-CsvLine $header) + "`r`n", [Text.UTF8Encoding]::new($false))
+  Write-PocLog INFO "[$Scenario] coleta: $expected amostras previstas, intervalo ${IntervalSec}s, dwm PID $dwmPid"
+
+  $initialGpu = $null
+  $lastTree = @()
+  $prevTime = $null
+
+  # Get-Counter expande os curingas uma única vez, no início. Erros não
+  # terminais (amostras inválidas) são registrados em $pdhErrors; o status de
+  # cada valor é verificado em ConvertTo-MetricRow.
+  Get-Counter -Counter $counters -SampleInterval $IntervalSec -MaxSamples $expected -ErrorAction SilentlyContinue -ErrorVariable +pdhErrors |
+    ForEach-Object {
+      $set = $_
+      if ($null -ne $appHandle -and -not [PocNative]::IsRunning($appHandle)) {
+        throw "processo monitorado $AppPid encerrou durante a coleta"
+      }
+      if ($null -ne $prevTime) { $maxGapSec = [math]::Max($maxGapSec, ($set.Timestamp - $prevTime).TotalSeconds) }
+      $prevTime = $set.Timestamp
+
+      # dwm reiniciado: o novo PID passa a valer. Se não houver exatamente um
+      # dwm.exe na sessão, as métricas do dwm desta amostra ficam indisponíveis.
+      $nowDwm = try { Get-DwmPid } catch { Write-PocLog AVISO "[$Scenario] $($_.Exception.Message)"; -1 }
+      if ($nowDwm -ne $dwmPid) { Write-PocLog AVISO "[$Scenario] dwm.exe mudou de PID ($dwmPid -> $nowDwm)"; $dwmPid = $nowDwm }
+
+      $tree = $null; $uncertain = $null
+      if ($AppPid -gt 0) {
+        $tree = [PocNative]::ProcessTree($AppPid, $AppCreationTime, [PocNative]::SnapshotProcesses(), [ref]$uncertain)
+        $lastTree = $tree
+      }
+      $samples = @($set.CounterSamples)
+      if ($null -eq $initialGpu) {
+        $initialGpu = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($s in $samples) { if ($s.Path -like "*\$($N.gpu)") { [void]$initialGpu.Add($s.InstanceName) } }
+      }
+      $row = ConvertTo-MetricRow -Samples $samples -Names $N -AppPid $AppPid -Tree $tree -TreeUncertain $uncertain `
+        -DwmPid $dwmPid -Timestamp $set.Timestamp.ToString('o') -Scenario $Scenario
+      $rows.Add($row)
+      $fields = @($header | ForEach-Object { $row.$_ })
+      [IO.File]::AppendAllText($paths.csv, (ConvertTo-CsvLine $fields) + "`r`n", [Text.UTF8Encoding]::new($false))
     }
 
-    $r = [ordered]@{
-      t = $_.Timestamp.ToString('HH:mm:ss'); scenario = $Scenario
-      cpu_app = 0.0; cpu_webview = 0.0; priv_app = 0.0; priv_webview = 0.0
-      procs = 0; handles = 0; cpu_dwm = 0.0
-      gpu3d_app = 0.0; gpu3d_webview = 0.0; gpuany_webview = 0.0
-      gpu3d_dwm = 0.0; gpuany_dwm = 0.0; gpu3d_system = 0.0
+  # ---- motores de GPU criados durante a coleta
+  # O conjunto de instâncias do Get-Counter foi fixado no início. Uma lista nova,
+  # obtida em outro processo (sem o cache do PDH deste), revela motores criados
+  # depois pelos grupos monitorados; nesse caso, as métricas de GPU do grupo não
+  # são confiáveis em nenhuma amostra.
+  if ($null -ne $initialGpu) {
+    $gpuGroups = @{ gpu3d_app = @($AppPid); gpu3d_webview = @($lastTree | Where-Object { $_ -ne $AppPid }); gpu3d_dwm = @($dwmPid) }
+    $gpuGroups.gpuany_webview = $gpuGroups.gpu3d_webview; $gpuGroups.gpuany_dwm = $gpuGroups.gpu3d_dwm
+    $fresh = $null
+    try {
+      $cmd = "[Diagnostics.PerformanceCounterCategory]::new('$gpuObj').GetInstanceNames()"
+      $fresh = @(& "$PSHOME\powershell.exe" -NoProfile -NonInteractive -Command $cmd)
+      if ($LASTEXITCODE -ne 0) { throw "código $LASTEXITCODE" }
+    } catch {
+      Write-PocLog ERRO "[$Scenario] verificação de instâncias de GPU indisponível: $_"
+      $fresh = $null
     }
-    $dwmPid = -1
-    foreach ($inst in $ids.Keys) {
-      $procId = [int]$ids[$inst]
-      if ($inst -like '*(dwm)') { $dwmPid = $procId; $r.cpu_dwm += $cpu[$inst] }
-      if (-not $tree.ContainsKey($procId)) { continue }
-      $r.procs++
-      $r.handles += [int]$handles[$inst]
-      if ($procId -eq $AppPid) {
-        $r.cpu_app += $cpu[$inst]; $r.priv_app += $priv[$inst] / 1MB
-      } else {
-        $r.cpu_webview += $cpu[$inst]; $r.priv_webview += $priv[$inst] / 1MB
+    foreach ($metric in $gpuGroups.Keys) {
+      if ($metric -like '*_app' -and $AppPid -le 0) { continue }
+      if ($metric -like '*_webview' -and $AppPid -le 0) { continue }
+      if ($null -eq $fresh) { $invalidated[$metric] = 'verificação de instâncias de GPU indisponível'; continue }
+      $pids = $gpuGroups[$metric]
+      $new = @($fresh | Where-Object { $_ -match '^pid_(\d+)_' -and $pids -contains [int]$Matches[1] -and -not $initialGpu.Contains($_) })
+      if ($new.Count) {
+        $invalidated[$metric] = "motores de GPU criados durante a coleta: $($new.Count)"
+        Write-PocLog AVISO "[$Scenario] ${metric}: $($new.Count) instâncias de GPU novas; métrica invalidada"
       }
     }
-
-    # GPU: instâncias "pid_<PID>_luid_..._engtype_<TIPO>".
-    $byType = @{ webview = @{}; dwm = @{} }
-    foreach ($g in $s) {
-      if ($g.Path -notlike "*\$($N.gpu)") { continue }
-      if ($g.InstanceName -notmatch '^pid_(\d+)_.*engtype_(.+)$') { continue }
-      $procId = [int]$Matches[1]; $type = $Matches[2]; $v = [double]$g.CookedValue
-      if ($type -eq '3d') { $r.gpu3d_system += $v }
-      $group = $null
-      if ($procId -eq $AppPid) { $group = 'app' }
-      elseif ($tree.ContainsKey($procId)) { $group = 'webview' }
-      elseif ($procId -eq $dwmPid) { $group = 'dwm' }
-      if (-not $group) { continue }
-      if ($type -eq '3d') { $r["gpu3d_$group"] += $v }
-      if ($group -ne 'app') { $byType[$group][$type] += $v }
-    }
-    foreach ($group in 'webview', 'dwm') {
-      if ($byType[$group].Count) { $r["gpuany_$group"] = ($byType[$group].Values | Measure-Object -Maximum).Maximum }
-    }
-    $rows.Add([pscustomobject]$r)
   }
+  if ($rows.Count -eq 0) { throw 'nenhuma amostra retornada pelo PDH' }
+} catch {
+  $fatal.Add([string]$_.Exception.Message)
+  Write-PocLog ERRO "[$Scenario] $($_.Exception.Message)"
+} finally {
+  if ($null -ne $appHandle) { $appHandle.Dispose() }
+}
 
-if ($AppPid -gt 0 -and -not ($rows | Where-Object { $_.procs -gt 0 })) {
-  Write-Warning "Nenhuma amostra encontrou o processo ${AppPid}: verifique o PID e os contadores."
+# ---- erros do PDH, resumo e status (também em caso de falha: dados parciais)
+# -ErrorVariable pode conter ErrorRecord ou exceções diretamente.
+foreach ($e in $pdhErrors) {
+  $msg = if ($e -is [Management.Automation.ErrorRecord]) { $e.Exception.Message } elseif ($e -is [Exception]) { $e.Message } else { [string]$e }
+  Write-PocLog AVISO "[$Scenario] PDH: $msg"
 }
-if (-not ($rows | Where-Object { $_.cpu_dwm -gt 0 -or $_.gpu3d_dwm -gt 0 })) {
-  Write-Warning 'Nenhuma amostra do dwm.exe: os contadores de processo podem não ter sido lidos.'
-}
+$summary = @(Get-MetricSummary -Rows $rows.ToArray() -Expected $expected -AppPid $AppPid -Invalidated $invalidated)
+$state = Get-CollectionStatus -Summary $summary -Fatal $fatal.ToArray()
+$exitCode = if ($identityFailure) { $EXIT.Identidade } else { $EXIT[$state.status] }
 
-$csv = Join-Path $OutDir "$Scenario.csv"
-$rows | Export-Csv -NoTypeInformation -Encoding UTF8 $csv
+$sumHeader = 'scenario', 'metric', 'unit', 'applicable', 'required', 'expected', 'collected', 'valid', 'invalid', 'missing', 'coverage', 'median', 'p95', 'min', 'max', 'note'
+$lines = @(ConvertTo-CsvLine $sumHeader) + @($summary | ForEach-Object { $s = $_; ConvertTo-CsvLine (@($Scenario) + @($sumHeader[1..15] | ForEach-Object { $s.$_ })) })
+[IO.File]::WriteAllLines($paths.summary, [string[]]$lines, [Text.UTF8Encoding]::new($false))
 
-# Resumo: mediana e p95 de cada métrica.
-function Get-Percentile([double[]]$values, [double]$p) {
-  if (-not $values.Count) { return [double]::NaN }
-  $sorted = $values | Sort-Object
-  $rank = [math]::Ceiling($p / 100 * $sorted.Count) - 1
-  $sorted[[math]::Max(0, [math]::Min($rank, $sorted.Count - 1))]
-}
-$metrics = 'cpu_app','cpu_webview','priv_app','priv_webview','procs','handles','cpu_dwm','gpu3d_app','gpu3d_webview','gpuany_webview','gpu3d_dwm','gpuany_dwm','gpu3d_system'
-$summary = foreach ($m in $metrics) {
-  $v = [double[]]($rows | ForEach-Object { $_.$m })
-  [pscustomobject]@{ scenario = $Scenario; metric = $m; samples = $v.Count
-    median = [math]::Round((Get-Percentile $v 50), 3); p95 = [math]::Round((Get-Percentile $v 95), 3)
-    max = [math]::Round(($v | Measure-Object -Maximum).Maximum, 3) }
-}
-$summary | Export-Csv -NoTypeInformation -Encoding UTF8 (Join-Path $OutDir "$Scenario.summary.csv")
-$summary | Format-Table -AutoSize | Out-String
+[ordered]@{
+  scenario = $Scenario; status = $state.status; exitCode = $exitCode; identityFailure = $identityFailure
+  reasons = @($state.reasons); startedAt = $startedAt.ToString('o'); endedAt = (Get-Date).ToString('o')
+  expectedSamples = $expected; collectedSamples = $rows.Count; intervalSec = $IntervalSec; maxGapSec = [math]::Round($maxGapSec, 3)
+  pdhErrorCount = @($pdhErrors).Count; app = $app; dwmPid = $dwmPid
+  criteria = 'métricas obrigatórias: 100% das amostras previstas válidas; gpu3d_system informativa'
+  invalidatedAfterCollection = $invalidated
+} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $paths.status -Encoding UTF8
+
+$summary | Where-Object { $_.applicable } | Format-Table metric, valid, expected, @{ n = 'coverage'; e = { '{0:P1}' -f $_.coverage } }, median, p95, max -AutoSize | Out-String | Write-Host
+Write-PocLog INFO "[$Scenario] status: $($state.status) (código $exitCode)$(if ($state.reasons) { ' - ' + ($state.reasons -join ' | ') })"
+exit $exitCode
