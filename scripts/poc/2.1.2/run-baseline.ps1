@@ -26,11 +26,22 @@
   nada é sobrescrito. Use somente a versão de produção (target\release), sem o
   servidor Vite. Deixe o computador ocioso durante a execução.
 
+  Relatórios: cada coleta recebe um token novo; o relatório do coletor só é
+  aceito se pertencer a esta coleta (token, cenário) e for coerente com o
+  código de saída (ver Resolve-MeasurementReport em PocMetrics.psm1). Os
+  arquivos do cenário não podem existir antes da coleta. Lista vazia ou com
+  cenários repetidos é recusada antes de qualquer execução.
+
+  Ordem Z (E0, E): confirmada antes do aquecimento, verificada de novo
+  imediatamente antes da coleta (falha = Cancelado) e durante a coleta; sem
+  verificações suficientes durante a coleta, o cenário não pode ter Sucesso.
+
   Status por cenário: Sucesso, Incompleto, Falha, Cancelado (ordem Z não
   confirmada), Ignorado, Não executado (benchmark interrompido antes).
 
-  Códigos de saída: 0 = todos com Sucesso; 2 = algum Incompleto; 1 = alguma
-  Falha/Cancelado; 3 = interrompido por falha de identidade.
+  Códigos de saída: 0 = todos os executados com Sucesso (e ao menos um
+  executado); 2 = algum Incompleto; 1 = alguma Falha/Cancelado, ou nenhum
+  cenário executado; 3 = interrompido por falha de identidade.
 
 .EXAMPLE
   .\run-baseline.ps1 -OutDir .\resultados
@@ -49,6 +60,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
 Import-Module (Join-Path $PSScriptRoot 'PocNative.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'PocMetrics.psm1') -Force
 
 $MainTitle = 'Dark Liquid Glass Windows'
 $LabTitle = 'Glass Lab ' + [char]0x2014 + ' PoC 2.1.2 (experimental)'
@@ -62,8 +74,12 @@ $Exe = (Resolve-Path -LiteralPath $Exe).Path
 if ($BaselineExe) { $BaselineExe = (Resolve-Path -LiteralPath $BaselineExe).Path }
 # Com -File, "-Scenarios B,C" chega como uma única string.
 $Scenarios = @($Scenarios -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if (-not $Scenarios.Count) { Write-Error 'lista de cenários vazia' -ErrorAction Continue; exit 1 }
 $unknown = @($Scenarios | Where-Object { $Known -cnotcontains $_ })
 if ($unknown.Count) { Write-Error "cenários desconhecidos: $($unknown -join ', ')" -ErrorAction Continue; exit 1 }
+# Cada cenário grava arquivos com o próprio nome: repetições reutilizariam relatórios.
+$dup = @($Scenarios | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+if ($dup.Count) { Write-Error "cenários duplicados: $($dup -join ', ')" -ErrorAction Continue; exit 1 }
 if ($IntervalSec -lt 1 -or $DurationSec -lt $IntervalSec -or $WarmupSec -lt 0) { Write-Error 'durações inválidas' -ErrorAction Continue; exit 1 }
 $measure = Join-Path $PSScriptRoot 'measure.ps1'
 $backdrop = Join-Path $PSScriptRoot 'backdrop.ps1'
@@ -81,9 +97,9 @@ Set-PocLog (Join-Path $RunDir 'run.log')
   durationSec = $DurationSec; warmupSec = $WarmupSec; intervalSec = $IntervalSec
   expectedSamplesPerScenario = [math]::Max(2, [int][math]::Floor($DurationSec / $IntervalSec))
   criteria = [ordered]@{
-    sucesso = 'todas as métricas obrigatórias com 100% das amostras previstas coletadas e válidas; ordem Z confirmada antes e mantida durante a coleta (E0, E)'
-    incompleto = 'coleta concluída sem condição insegura, mas com amostras ausentes/inválidas em métrica obrigatória ou ordem Z alterada durante a coleta'
-    falha = 'falha de identidade, processo encerrado inesperadamente, erro de execução ou ordem Z não confirmada (cancelado)'
+    sucesso = 'relatório da coleta atual (token) coerente com o código de saída; todas as métricas obrigatórias com 100% das amostras previstas coletadas e válidas; ordem Z confirmada antes do aquecimento e imediatamente antes da coleta, e mantida em verificações suficientes durante a coleta (E0, E)'
+    incompleto = 'coleta concluída sem condição insegura, mas com amostras ausentes/inválidas em métrica obrigatória, ordem Z alterada durante a coleta ou verificações da ordem Z insuficientes'
+    falha = 'falha de identidade (código 3), processo encerrado inesperadamente, erro de execução, relatório ausente/antigo/inválido/incoerente ou ordem Z não confirmada (cancelado)'
     obrigatorias = 'cenários com app: todas as métricas exceto gpu3d_system; cenário A: cpu_dwm, gpu3d_dwm, gpuany_dwm'
   }
 } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $RunDir 'run-plan.json') -Encoding UTF8
@@ -120,7 +136,8 @@ function Wait-AppReady($App, [bool]$ExpectLab) {
 function Wait-Warmup([string]$Name, $App) {
   Write-PocLog INFO "$Name aquecimento ${WarmupSec}s"
   for ($i = 0; $i -lt $WarmupSec; $i++) {
-    if ($App) { $r = Test-OwnedProcess $App; if ($r) { throw "app encerrou durante o aquecimento: $r" } }
+    # Término do app = Falha do cenário; identidade não confirmada = código 3.
+    if ($App) { Assert-OwnedProcess $App 'aquecimento' }
     Start-Sleep -Seconds 1
   }
 }
@@ -128,47 +145,55 @@ function Wait-Warmup([string]$Name, $App) {
 <#
   Executa measure.ps1 em um processo PowerShell novo (o PDH reaproveita a lista
   de instâncias de consultas anteriores dentro do mesmo processo) e acompanha a
-  coleta: app em execução e, quando houver $Stack, a ordem Z a cada 5 s.
+  coleta (Watch-OwnedCollection): app em execução e, quando houver $Stack, a
+  ordem Z. O resultado vem de Resolve-MeasurementReport: só um relatório desta
+  coleta (token), coerente com o código de saída, é aceito.
 #>
 function Invoke-Measurement([string]$Name, $App, [object[]]$Stack, $Result) {
+  $files = @('csv', 'summary.csv', 'status.json', 'measure.log' | ForEach-Object { Join-Path $RunDir "$Name.$_" })
+  $existing = @($files | Where-Object { Test-Path -LiteralPath $_ })
+  if ($existing.Count) { throw "arquivos do cenário $Name já existem antes da coleta: $(@($existing | ForEach-Object { Split-Path $_ -Leaf }) -join ', ')" }
+  $token = [guid]::NewGuid().ToString('N')
+  $Result.runToken = $token
+  $expected = [math]::Max(2, [int][math]::Floor($DurationSec / $IntervalSec))
   $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $measure, '-Scenario', $Name,
-    '-DurationSec', $DurationSec, '-IntervalSec', $IntervalSec, '-OutDir', $RunDir)
+    '-DurationSec', $DurationSec, '-IntervalSec', $IntervalSec, '-RunToken', $token, '-OutDir', $RunDir)
   if ($App) { $argList += @('-AppPid', $App.Pid, '-AppCreationTime', $App.CreationTime) }
+  if ($Stack) {
+    # A ordem Z precisa estar confirmada imediatamente antes da amostragem.
+    $z = Test-ZOrder $Stack
+    if (-not $z.Ok) { throw [PocZOrderException]::new("ordem Z não confirmada imediatamente antes da coleta: $($z.Reasons -join ' | ')") }
+    Write-PocLog INFO "$Name ordem Z confirmada imediatamente antes da coleta"
+  }
   Write-PocLog INFO "$Name coleta ${DurationSec}s (intervalo ${IntervalSec}s)"
   $m = Start-OwnedProcess -FilePath $PowerShellExe -ArgumentList ([string[]]$argList) -Label "measure-$Name"
   $script:Owned.Add($m)
-  $deadline = [DateTime]::UtcNow.AddSeconds($DurationSec + 180)
-  $zChecks = 0; $zBad = 0
-  while (-not $m.Process.WaitForExit(5000)) {
-    if ([DateTime]::UtcNow -gt $deadline) {
-      Write-PocLog ERRO "$Name coleta excedeu o tempo limite; encerrando o coletor"
-      [void](Stop-OwnedProcess $m)
-      throw 'tempo limite da coleta excedido'
-    }
-    if ($App -and (Test-OwnedProcess $App)) { continue }   # o coletor detecta e registra o encerramento
-    if ($Stack) {
-      $zChecks++
-      $z = Test-ZOrder $Stack
-      if (-not $z.Ok) {
-        $zBad++
-        if ($zBad -eq 1) { Write-PocLog AVISO "$Name ordem Z alterada durante a coleta: $($z.Reasons -join ' | ')" }
-      }
+  $checkMs = [int][math]::Min(5000, [math]::Max(1000, $DurationSec * 500))
+  $w = Watch-OwnedCollection -Collector $m -App $App -Stack $Stack -TimeoutSec ($DurationSec + 180) -CheckIntervalMs $checkMs
+  $Result.measureExit = $w.exitCode
+  $Result.zChecksDuringCollection = $w.zChecks
+  $Result.zViolationsDuringCollection = $w.zViolations
+  $Result.zMaxCheckGapMs = $w.maxCheckGapMs
+  $rep = Resolve-MeasurementReport -StatusPath $files[2] -Scenario $Name -RunToken $token -ExitCode $w.exitCode `
+    -ExpectedSamples $expected -DataPaths @($files[0], $files[1])
+  $Result.status = $rep.status
+  foreach ($r in @($rep.reasons)) { if ($r) { $Result.reasons.Add($r) } }
+  if ($rep.identityFailure) { throw [PocIdentityException]::new("coletor de ${Name}: falha de identidade: $($rep.reasons -join ' | ')") }
+  if ($w.appExited -and $Result.status -ne 'Falha') {
+    # Salvaguarda: o app terminou durante a coleta; nenhum relatório pode transformar isso em sucesso.
+    $Result.status = 'Falha'
+    $Result.reasons.Add('app encerrado durante a coleta (detectado pelo executor)')
+  }
+  if ($Stack -and $Result.status -eq 'Sucesso') {
+    if ($w.zViolations -gt 0) {
+      $Result.status = 'Incompleto'
+      $Result.reasons.Add("ordem Z fora do planejado em $($w.zViolations) de $($w.zChecks) verificações durante a coleta")
+    } elseif (-not $w.zChecksSufficient) {
+      $Result.status = 'Incompleto'
+      $Result.reasons.Add("verificações da ordem Z insuficientes durante a coleta: $($w.zChecks) (maior intervalo sem verificação: $($w.maxCheckGapMs) ms; máximo $(2 * $checkMs) ms)")
     }
   }
-  $Result.measureExit = $m.Process.ExitCode
-  $Result.zChecksDuringCollection = $zChecks
-  $Result.zViolationsDuringCollection = $zBad
-  $statusFile = Join-Path $RunDir "$Name.status.json"
-  if (-not (Test-Path -LiteralPath $statusFile)) { throw "coletor terminou (código $($m.Process.ExitCode)) sem gravar $statusFile" }
-  $st = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
-  $Result.status = $st.status
-  foreach ($r in @($st.reasons)) { if ($r) { $Result.reasons.Add($r) } }
-  if ($m.Process.ExitCode -eq 3) { throw [PocIdentityException]::new("coletor de ${Name}: falha de identidade: $($st.reasons -join ' | ')") }
-  if ($zBad -gt 0 -and $Result.status -eq 'Sucesso') {
-    $Result.status = 'Incompleto'
-    $Result.reasons.Add("ordem Z fora do planejado em $zBad de $zChecks verificações durante a coleta")
-  }
-  Write-PocLog INFO "$Name concluído: $($Result.status) (coletor: código $($m.Process.ExitCode))"
+  Write-PocLog INFO "$Name concluído: $($Result.status) (coletor: código $($w.exitCode))"
 }
 
 $script:Owned = New-Object System.Collections.Generic.List[object]
@@ -178,7 +203,8 @@ $aborted = $null
 foreach ($sc in $Scenarios) {
   $res = [ordered]@{
     scenario = $sc; status = $null; reasons = New-Object System.Collections.Generic.List[string]
-    measureExit = $null; zOrderAttempts = @(); zChecksDuringCollection = 0; zViolationsDuringCollection = 0; cleanup = @()
+    runToken = $null; measureExit = $null; zOrderAttempts = @(); zChecksDuringCollection = 0; zViolationsDuringCollection = 0
+    zMaxCheckGapMs = $null; cleanup = @()
   }
   $results.Add($res)
   if ($aborted) { $res.status = 'Não executado'; $res.reasons.Add('benchmark interrompido'); continue }
@@ -199,7 +225,7 @@ foreach ($sc in $Scenarios) {
         Start-Sleep -Seconds 5   # deixa a lab terminar de renderizar antes de fechá-la
         if (-not (Close-OwnedWindow -Window $w.Lab -TimeoutSec 10)) { throw 'glass-lab não fechou após WM_CLOSE' }
         Start-Sleep -Seconds 2
-        $r = Test-OwnedProcess $app; if ($r) { throw "app encerrou ao fechar a lab: $r" }
+        Assert-OwnedProcess $app 'após fechar a lab'
         Assert-WindowIdentity $w.Main
         if (-not (Test-NoOwnedWindow $app $LabTitle)) { throw 'glass-lab ainda presente após o fechamento' }
         Write-PocLog INFO 'D: glass-lab fechada via WM_CLOSE (identidade validada); janela principal preservada'
@@ -217,8 +243,7 @@ foreach ($sc in $Scenarios) {
         try { $res.zOrderAttempts = @(Set-VerifiedZOrder -Stack $stack) }
         catch [PocZOrderException] { $res.zOrderAttempts = @($_.Exception.Data['attempts']); throw }
         Wait-Warmup $sc $app
-        $z = Test-ZOrder $stack
-        if (-not $z.Ok) { throw [PocZOrderException]::new("ordem Z alterada durante o aquecimento: $($z.Reasons -join ' | ')") }
+        # Invoke-Measurement verifica a ordem Z de novo imediatamente antes da coleta.
         Invoke-Measurement $sc $app $stack $res
       }
     }
@@ -255,16 +280,28 @@ foreach ($o in $script:Owned) {
 }
 
 $statuses = @($results | ForEach-Object { $_.status })
-$exitCode = if ($aborted) { 3 } elseif ($statuses | Where-Object { $_ -in 'Falha', 'Cancelado' }) { 1 } elseif ($statuses -contains 'Incompleto') { 2 } else { 0 }
+$executed = @($statuses | Where-Object { $_ -ne 'Ignorado' })
+$unexpected = @($statuses | Where-Object { $_ -notin 'Sucesso', 'Incompleto', 'Falha', 'Cancelado', 'Ignorado', 'Não executado' })
+$exitCode = if ($aborted) { 3 }
+            elseif ($unexpected.Count -or $statuses -contains 'Falha' -or $statuses -contains 'Cancelado' -or $statuses -contains 'Não executado') { 1 }
+            elseif (-not $executed.Count) { Write-PocLog ERRO 'nenhum cenário executado'; 1 }
+            elseif ($statuses -contains 'Incompleto') { 2 }
+            else { 0 }
 
 [ordered]@{ runId = $runId; exitCode = $exitCode; aborted = $aborted; scenarios = $results } |
   ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $RunDir 'run-status.json') -Encoding UTF8
 
 # Resumo consolidado (um cabeçalho, linhas de todos os cenários coletados).
-$sumFiles = @($Scenarios | ForEach-Object { Join-Path $RunDir "$_.summary.csv" } | Where-Object { Test-Path -LiteralPath $_ })
+# A primeira coluna traz o status do cenário: dados parciais de cenários sem
+# Sucesso continuam disponíveis, mas nunca aparecem como resultado aprovado.
+$statusOf = @{}; foreach ($r in $results) { $statusOf[$r.scenario] = $r.status }
+$sumFiles = @($Scenarios | ForEach-Object { [pscustomobject]@{ name = $_; path = (Join-Path $RunDir "$_.summary.csv") } } | Where-Object { Test-Path -LiteralPath $_.path })
 if ($sumFiles.Count) {
-  $all = @(Get-Content -LiteralPath $sumFiles[0] -Encoding UTF8 -TotalCount 1)
-  foreach ($f in $sumFiles) { $all += @(Get-Content -LiteralPath $f -Encoding UTF8 | Select-Object -Skip 1) }
+  $all = @('"scenario_status",' + @(Get-Content -LiteralPath $sumFiles[0].path -Encoding UTF8 -TotalCount 1)[0])
+  foreach ($f in $sumFiles) {
+    $prefix = '"' + ([string]$statusOf[$f.name] -replace '"', '""') + '",'
+    $all += @(Get-Content -LiteralPath $f.path -Encoding UTF8 | Select-Object -Skip 1 | ForEach-Object { $prefix + $_ })
+  }
   [IO.File]::WriteAllLines((Join-Path $RunDir 'summary.csv'), [string[]]$all, [Text.UTF8Encoding]::new($false))
 }
 

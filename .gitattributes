@@ -1,0 +1,4 @@
+# Evidências brutas da PoC 2.1.2: os bytes são preservados exatamente como
+# gerados (sem conversão de fim de linha), para que coincidam com SHA256SUMS
+# em qualquer clone, independentemente de core.autocrlf.
+docs/poc/2.1.2-dados/** -text

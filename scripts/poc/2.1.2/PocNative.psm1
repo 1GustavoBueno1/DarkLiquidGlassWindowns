@@ -8,24 +8,32 @@
   - Processos: só operamos sobre processos iniciados por este código, via
     Start-OwnedProcess. O objeto Process mantém aberto o handle devolvido por
     CreateProcess; enquanto um handle estiver aberto, o Windows não reutiliza o
-    PID. A identidade registrada é PID + horário de criação + caminho da imagem.
+    PID. A identidade registrada é PID + horário de criação + caminho da imagem,
+    e o PID registrado precisa ser o PID do próprio handle (GetProcessId).
 
   - Janelas: o título é apenas critério auxiliar. Uma janela só é aceita quando
     pertence (GetWindowThreadProcessId) ao processo registrado, é de nível
     superior, visível e possui exatamente o título esperado (comparação ordinal,
-    sensível a maiúsculas). Mais de uma candidata = ambiguidade = falha.
+    sensível a maiúsculas). Mais de uma candidata = ambiguidade = falha. Os
+    dados da candidata são lidos duas vezes e precisam coincidir; o processo é
+    revalidado depois da leitura.
 
-  - Antes de WM_CLOSE, SetWindowPos ou encerramento, a identidade é revalidada:
+  - Antes de WM_CLOSE, SetWindowPos, SetForegroundWindow ou encerramento, a
+    identidade dos operandos é revalidada imediatamente antes da chamada:
     HWND existente, mesmo PID, processo ainda em execução, mesmo horário de
     criação, mesmo título e mesma classe registrados na descoberta.
 
-  - Qualquer falha de identidade lança PocIdentityException. Quem chama deve
-    interromper o benchmark, não tentar outra vez.
+  - Identidade não confirmada lança PocIdentityException: quem chama deve
+    interromper o benchmark, não tentar outra vez. Processo registrado (com
+    identidade confirmada pelo handle) que simplesmente terminou lança
+    PocProcessExitedException: é uma falha do cenário, não de identidade.
 
-  Risco residual: entre a revalidação e o PostMessage existe um intervalo de
-  microssegundos (TOCTOU) que não pode ser eliminado por outro processo. O
-  handle aberto impede a reutilização do PID; o HWND carrega um contador de
-  unicidade, o que torna improvável sua reutilização nesse intervalo.
+  Risco residual (TOCTOU): entre a revalidação e a chamada nativa existe um
+  intervalo cuja duração NÃO é garantida (a thread pode ser preemptada, o
+  sistema pode estar sob carga). O handle aberto impede a reutilização do PID,
+  mas nada impede que, nesse intervalo, a janela seja destruída e o mesmo valor
+  de HWND passe a identificar outra janela. A mitigação reduz a janela de
+  oportunidade; não a elimina.
 #>
 
 Set-StrictMode -Version 3.0
@@ -44,15 +52,23 @@ public class PocIdentityException : Exception {
   public PocIdentityException(string message) : base(message) { }
 }
 
+// O processo registrado (identidade confirmada pelo handle) terminou: falha do
+// cenário, não de identidade.
+public class PocProcessExitedException : Exception {
+  public PocProcessExitedException(string message) : base(message) { }
+}
+
 // A ordem Z planejada não pôde ser confirmada: o cenário deve ser cancelado.
 public class PocZOrderException : Exception {
   public PocZOrderException(string message) : base(message) { }
 }
 
+// CloakKnown/RectKnown = falso quando a consulta correspondente falhou: o
+// estado é desconhecido e não deve ser tratado como "não oculta"/"vazia".
 public sealed class PocWindowInfo {
   public long Hwnd; public int Pid; public string Title; public string ClassName;
-  public bool Visible; public bool Cloaked; public bool Minimized; public bool TopMost;
-  public int ExStyle; public int Left; public int Top; public int Right; public int Bottom;
+  public bool Visible; public bool Cloaked; public bool CloakKnown; public bool Minimized; public bool TopMost;
+  public int ExStyle; public bool RectKnown; public int Left; public int Top; public int Right; public int Bottom;
 }
 
 public sealed class PocProcessEntry {
@@ -91,6 +107,7 @@ public static class PocNative {
   [DllImport("kernel32.dll", SetLastError = true)] static extern SafeProcessHandle OpenProcess(uint access, bool inherit, int pid);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessTimes(SafeHandle h, out long creation, out long exit, out long kernel, out long user);
   [DllImport("kernel32.dll", SetLastError = true)] static extern uint WaitForSingleObject(SafeHandle h, uint ms);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern int GetProcessId(SafeHandle h);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool QueryFullProcessImageNameW(SafeHandle h, int flags, StringBuilder s, ref int size);
   [DllImport("kernel32.dll", SetLastError = true)] static extern SafeFileHandle CreateToolhelp32Snapshot(uint flags, uint pid);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool Process32FirstW(SafeFileHandle h, ref PROCESSENTRY32W e);
@@ -126,6 +143,10 @@ public static class PocNative {
 
   // Verdadeiro enquanto o processo do handle não tiver terminado.
   public static bool IsRunning(SafeHandle h) { return WaitForSingleObject(h, 0) == WAIT_TIMEOUT; }
+
+  // PID do processo representado pelo handle (vale também depois do término,
+  // enquanto o handle estiver aberto). 0 = consulta falhou.
+  public static int GetPid(SafeHandle h) { return GetProcessId(h); }
 
   public static string GetImagePath(SafeHandle h) {
     var sb = new StringBuilder(1024); int size = sb.Capacity;
@@ -189,13 +210,13 @@ public static class PocNative {
     int len = GetWindowTextLengthW(h);
     var title = new StringBuilder(Math.Max(len, 0) + 2); GetWindowTextW(h, title, title.Capacity);
     var cls = new StringBuilder(257); GetClassNameW(h, cls, cls.Capacity);
-    RECT r; GetWindowRect(h, out r);
-    int cloaked = 0; DwmGetWindowAttribute(h, DWMWA_CLOAKED, out cloaked, 4);
+    RECT r; bool rectOk = GetWindowRect(h, out r);
+    int cloaked = 0; bool cloakOk = DwmGetWindowAttribute(h, DWMWA_CLOAKED, out cloaked, 4) == 0;   // S_OK
     int ex = GetWindowLong(h, GWL_EXSTYLE);
     return new PocWindowInfo {
       Hwnd = hwnd, Pid = (int)pid, Title = title.ToString(), ClassName = cls.ToString(),
-      Visible = IsWindowVisible(h), Cloaked = cloaked != 0, Minimized = IsIconic(h),
-      TopMost = (ex & WS_EX_TOPMOST) != 0, ExStyle = ex, Left = r.L, Top = r.T, Right = r.R, Bottom = r.B
+      Visible = IsWindowVisible(h), Cloaked = cloakOk && cloaked != 0, CloakKnown = cloakOk, Minimized = IsIconic(h),
+      TopMost = (ex & WS_EX_TOPMOST) != 0, ExStyle = ex, RectKnown = rectOk, Left = r.L, Top = r.T, Right = r.R, Bottom = r.B
     };
   }
 
@@ -310,6 +331,10 @@ function Start-OwnedProcess {
   $psi.Arguments = ($ArgumentList | ForEach-Object { ConvertTo-CommandLineArg $_ }) -join ' '
   $p = [Diagnostics.Process]::Start($psi)
   $handle = $p.SafeHandle
+  if ([PocNative]::GetPid($handle) -ne $p.Id) {
+    # Não deveria acontecer: Process.Id e o handle vêm do mesmo CreateProcess.
+    throw [PocIdentityException]::new("[$Label] PID $($p.Id) não corresponde ao handle devolvido por CreateProcess")
+  }
   $rec = [pscustomobject]@{
     Label = $Label; Process = $p; Pid = $p.Id
     CreationTime = [PocNative]::GetCreationTime($handle)
@@ -324,75 +349,163 @@ function Start-OwnedProcess {
   $rec
 }
 
+function New-IdentityState([string]$State, [string]$Reason) { [pscustomobject]@{ State = $State; Reason = $Reason } }
+
+<#
+  Estado do processo registrado:
+    Running     identidade confirmada e processo em execução;
+    Exited      identidade confirmada pelo handle, mas o processo terminou;
+    Unconfirmed identidade não confirmada (registro ausente/adulterado, PID do
+                registro diferente do PID do handle, horário de criação ou
+                imagem diferentes, consulta impossível).
+  O PID registrado é vinculado ao handle por GetProcessId: um registro que
+  mantém o handle original mas aponta para outro PID (ou para 0) é recusado.
+  A verificação de término vem DEPOIS das de identidade: "Exited" só é
+  informado para o processo cujo handle corresponde ao registro.
+#>
+function Get-OwnedProcessState($Owner) {
+  if ($null -eq $Owner -or $null -eq $Owner.Process) { return New-IdentityState Unconfirmed 'registro de processo ausente' }
+  $recordedPid = 0
+  try { $recordedPid = [int]$Owner.Pid } catch { return New-IdentityState Unconfirmed "PID registrado inválido: '$($Owner.Pid)'" }
+  if ($recordedPid -le 0) { return New-IdentityState Unconfirmed "PID registrado inválido: $recordedPid" }
+  try {
+    $h = $Owner.Process.SafeHandle
+    if ($h.IsInvalid -or $h.IsClosed) { return New-IdentityState Unconfirmed 'handle do processo inválido' }
+    $handlePid = [PocNative]::GetPid($h)
+    if ($handlePid -le 0) { return New-IdentityState Unconfirmed "GetProcessId falhou para o handle do PID $recordedPid" }
+    if ($handlePid -ne $recordedPid) { return New-IdentityState Unconfirmed "PID registrado $recordedPid não corresponde ao PID $handlePid do handle" }
+    if ([PocNative]::GetCreationTime($h) -ne $Owner.CreationTime) { return New-IdentityState Unconfirmed "horário de criação do PID $recordedPid diferente do registrado" }
+    if (-not [PocNative]::IsRunning($h)) {
+      $code = try { $Owner.Process.ExitCode } catch { '?' }
+      return New-IdentityState Exited "processo $recordedPid encerrado (código $code)"
+    }
+    if ((Get-NormalizedPath ([PocNative]::GetImagePath($h))) -ne $Owner.ImagePath) { return New-IdentityState Unconfirmed "imagem do PID $recordedPid diferente da registrada" }
+  } catch {
+    return New-IdentityState Unconfirmed "não foi possível consultar o processo ${recordedPid}: $($_.Exception.Message)"
+  }
+  New-IdentityState Running $null
+}
+
 # $null quando o processo registrado ainda é o mesmo e está em execução;
 # caso contrário, o motivo.
 function Test-OwnedProcess($Owner) {
-  if ($null -eq $Owner -or $null -eq $Owner.Process) { return 'registro de processo ausente' }
-  try {
-    $h = $Owner.Process.SafeHandle
-    if ($h.IsInvalid -or $h.IsClosed) { return 'handle do processo inválido' }
-    if (-not [PocNative]::IsRunning($h)) { return "processo $($Owner.Pid) encerrado (código $($Owner.Process.ExitCode))" }
-    if ([PocNative]::GetCreationTime($h) -ne $Owner.CreationTime) { return "horário de criação do PID $($Owner.Pid) diferente do registrado" }
-    if ((Get-NormalizedPath ([PocNative]::GetImagePath($h))) -ne $Owner.ImagePath) { return "imagem do PID $($Owner.Pid) diferente da registrada" }
-  } catch {
-    return "não foi possível consultar o processo $($Owner.Pid): $($_.Exception.Message)"
+  $s = Get-OwnedProcessState $Owner
+  if ($s.State -eq 'Running') { $null } else { $s.Reason }
+}
+
+function Get-RecordLabel($Record) { if ($null -ne $Record -and $Record.PSObject.Properties['Label']) { $Record.Label } else { '?' } }
+
+# Lança PocProcessExitedException (processo terminou) ou PocIdentityException
+# (identidade não confirmada) conforme o estado.
+function Assert-IdentityState($State, [string]$Label, [string]$Context) {
+  if ($State.State -eq 'Running') { return }
+  $msg = "[$Label] ${Context}: $($State.Reason)"
+  if ($State.State -eq 'Exited') { throw [PocProcessExitedException]::new($msg) }
+  throw [PocIdentityException]::new($msg)
+}
+
+function Assert-OwnedProcess($Owner, [string]$Context = 'processo') {
+  Assert-IdentityState (Get-OwnedProcessState $Owner) (Get-RecordLabel $Owner) $Context
+}
+
+<#
+  Confirma uma candidata encontrada pela enumeração. Entre a enumeração e esta
+  leitura a janela pode ter mudado: todos os critérios são verificados de novo
+  (proprietário, título exato, visibilidade, nível superior), o processo é
+  revalidado DEPOIS da leitura (vincula o PID lido ao handle) e uma segunda
+  leitura precisa coincidir com a primeira. Retorna @{ Window; State; Reason }:
+  State = Running (confirmada), Rejected (candidata descartada; o processo
+  continua válido) ou o estado do processo (Exited/Unconfirmed).
+#>
+function Confirm-WindowCandidate($Owner, [string]$Title, [long]$Hwnd) {
+  $reject = { param($r) [pscustomobject]@{ Window = $null; State = 'Rejected'; Reason = ('HWND 0x{0:X}: {1}' -f $Hwnd, $r) } }
+  $info = [PocNative]::Describe($Hwnd)
+  if ($null -eq $info) { return & $reject 'destruída durante a descoberta' }
+  if ($info.Pid -ne $Owner.Pid) { return & $reject "pertence ao PID $($info.Pid), esperado $($Owner.Pid)" }
+  if (-not [string]::Equals($info.Title, $Title, [StringComparison]::Ordinal)) { return & $reject 'título diferente do solicitado' }
+  if (-not $info.Visible) { return & $reject 'não está visível' }
+  if (-not [PocNative]::IsTopLevel($Hwnd)) { return & $reject 'não é de nível superior' }
+  $p = Get-OwnedProcessState $Owner
+  if ($p.State -ne 'Running') { return [pscustomobject]@{ Window = $null; State = $p.State; Reason = $p.Reason } }
+  $again = [PocNative]::Describe($Hwnd)
+  if ($null -eq $again -or $again.Pid -ne $info.Pid -or -not $again.Visible -or
+      -not [string]::Equals($again.Title, $info.Title, [StringComparison]::Ordinal) -or
+      -not [string]::Equals($again.ClassName, $info.ClassName, [StringComparison]::Ordinal) -or
+      -not [PocNative]::IsTopLevel($Hwnd)) {
+    return & $reject 'mudou durante a descoberta (leituras divergentes)'
   }
-  $null
+  $win = [pscustomobject]@{ Label = "$($Owner.Label)/$Title"; Owner = $Owner; Hwnd = $Hwnd; Title = $info.Title; ClassName = $info.ClassName }
+  [pscustomobject]@{ Window = $win; State = 'Running'; Reason = $null }
 }
 
 <#
   Procura a janela de nível superior, visível, do processo registrado com o
   título exato. Aguarda até TimeoutSec (a janela pode ainda não existir).
-  Ambiguidade ou processo inválido lançam PocIdentityException imediatamente.
+  Ambiguidade ou identidade não confirmada lançam PocIdentityException;
+  término do processo lança PocProcessExitedException. Uma candidata que muda
+  durante a descoberta é descartada (nunca registrada); a busca continua até o
+  prazo. -TestHookBeforeConfirm (somente testes) é chamado com o HWND entre a
+  enumeração e a confirmação, para simular mudanças nesse intervalo.
 #>
 function Find-OwnedWindow {
-  param([Parameter(Mandatory)] $Owner, [Parameter(Mandatory)] [string]$Title, [double]$TimeoutSec = 20)
+  param([Parameter(Mandatory)] $Owner, [Parameter(Mandatory)] [string]$Title, [double]$TimeoutSec = 20, [scriptblock]$TestHookBeforeConfirm)
   $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSec)
+  $label = Get-RecordLabel $Owner
+  $lastReason = $null
   while ($true) {
-    $reason = Test-OwnedProcess $Owner
-    if ($reason) { throw [PocIdentityException]::new("[$($Owner.Label)] janela '$Title': $reason") }
+    Assert-OwnedProcess $Owner "janela '$Title'"
     $found = @([PocNative]::FindTopLevel($Owner.Pid, $Title))
     if ($found.Count -gt 1) {
-      throw [PocIdentityException]::new("[$($Owner.Label)] $($found.Count) janelas com o título '$Title' no PID $($Owner.Pid): identidade ambígua")
+      throw [PocIdentityException]::new("[$label] $($found.Count) janelas com o título '$Title' no PID $($Owner.Pid): identidade ambígua")
     }
     if ($found.Count -eq 1) {
-      $info = [PocNative]::Describe($found[0])
-      if ($null -ne $info -and [PocNative]::IsTopLevel($info.Hwnd)) {
-        $win = [pscustomobject]@{
-          Label = "$($Owner.Label)/$Title"; Owner = $Owner; Hwnd = $info.Hwnd
-          Title = $info.Title; ClassName = $info.ClassName
-        }
-        Write-PocLog INFO ("[{0}] janela confirmada: HWND 0x{1:X}, PID {2}, classe '{3}'" -f $Owner.Label, $win.Hwnd, $Owner.Pid, (ConvertTo-SafeText $win.ClassName))
-        return $win
+      if ($TestHookBeforeConfirm) { & $TestHookBeforeConfirm $found[0] }
+      $c = Confirm-WindowCandidate $Owner $Title $found[0]
+      if ($c.Window) {
+        Write-PocLog INFO ("[{0}] janela confirmada: HWND 0x{1:X}, PID {2}, classe '{3}'" -f $label, $c.Window.Hwnd, $Owner.Pid, (ConvertTo-SafeText $c.Window.ClassName))
+        return $c.Window
       }
+      if ($c.State -ne 'Rejected') { Assert-IdentityState $c $label "janela '$Title'" }   # processo encerrado/não confirmado
+      $lastReason = $c.Reason
+      Write-PocLog AVISO "[$label] candidata descartada: $($c.Reason)"
     }
     if ([DateTime]::UtcNow -ge $deadline) {
-      throw [PocIdentityException]::new("[$($Owner.Label)] janela '$Title' do PID $($Owner.Pid) não encontrada em ${TimeoutSec}s")
+      $why = if ($lastReason) { " (última candidata descartada: $lastReason)" } else { '' }
+      throw [PocIdentityException]::new("[$label] janela '$Title' do PID $($Owner.Pid) não encontrada/confirmada em ${TimeoutSec}s$why")
     }
     Start-Sleep -Milliseconds 250
   }
 }
 
-# Verdadeiro se o processo registrado não possui janela visível com o título.
-function Test-NoOwnedWindow($Owner, [string]$Title) { @([PocNative]::FindTopLevel($Owner.Pid, $Title)).Count -eq 0 }
+# Verdadeiro se o processo registrado (identidade confirmada) não possui janela
+# visível com o título.
+function Test-NoOwnedWindow($Owner, [string]$Title) {
+  Assert-OwnedProcess $Owner "verificação de ausência da janela '$Title'"
+  @([PocNative]::FindTopLevel($Owner.Pid, $Title)).Count -eq 0
+}
+
+# Estado da janela registrada (mesmos valores de Get-OwnedProcessState).
+function Get-WindowIdentityState($Window) {
+  if ($null -eq $Window) { return New-IdentityState Unconfirmed 'registro de janela ausente' }
+  $p = Get-OwnedProcessState $Window.Owner
+  if ($p.State -ne 'Running') { return $p }
+  if (-not [PocNative]::IsTopLevel($Window.Hwnd)) { return New-IdentityState Unconfirmed ('HWND 0x{0:X} não existe mais ou não é de nível superior' -f $Window.Hwnd) }
+  $info = [PocNative]::Describe($Window.Hwnd)
+  if ($null -eq $info) { return New-IdentityState Unconfirmed ('HWND 0x{0:X} destruído' -f $Window.Hwnd) }
+  if ($info.Pid -ne $Window.Owner.Pid) { return New-IdentityState Unconfirmed ('HWND 0x{0:X} pertence ao PID {1}, esperado {2}' -f $Window.Hwnd, $info.Pid, $Window.Owner.Pid) }
+  if (-not [string]::Equals($info.Title, $Window.Title, [StringComparison]::Ordinal)) { return New-IdentityState Unconfirmed ('título do HWND 0x{0:X} mudou' -f $Window.Hwnd) }
+  if (-not [string]::Equals($info.ClassName, $Window.ClassName, [StringComparison]::Ordinal)) { return New-IdentityState Unconfirmed ('classe do HWND 0x{0:X} mudou' -f $Window.Hwnd) }
+  New-IdentityState Running $null
+}
 
 # $null quando a janela registrada continua sendo a mesma; caso contrário, o motivo.
 function Test-WindowIdentity($Window) {
-  if ($null -eq $Window) { return 'registro de janela ausente' }
-  $reason = Test-OwnedProcess $Window.Owner
-  if ($reason) { return $reason }
-  if (-not [PocNative]::IsTopLevel($Window.Hwnd)) { return ('HWND 0x{0:X} não existe mais ou não é de nível superior' -f $Window.Hwnd) }
-  $info = [PocNative]::Describe($Window.Hwnd)
-  if ($null -eq $info) { return ('HWND 0x{0:X} destruído' -f $Window.Hwnd) }
-  if ($info.Pid -ne $Window.Owner.Pid) { return ('HWND 0x{0:X} pertence ao PID {1}, esperado {2}' -f $Window.Hwnd, $info.Pid, $Window.Owner.Pid) }
-  if (-not [string]::Equals($info.Title, $Window.Title, [StringComparison]::Ordinal)) { return ('título do HWND 0x{0:X} mudou' -f $Window.Hwnd) }
-  if (-not [string]::Equals($info.ClassName, $Window.ClassName, [StringComparison]::Ordinal)) { return ('classe do HWND 0x{0:X} mudou' -f $Window.Hwnd) }
-  $null
+  $s = Get-WindowIdentityState $Window
+  if ($s.State -eq 'Running') { $null } else { $s.Reason }
 }
 
 function Assert-WindowIdentity($Window) {
-  $reason = Test-WindowIdentity $Window
-  if ($reason) { throw [PocIdentityException]::new("[$($Window.Label)] identidade não confirmada: $reason") }
+  Assert-IdentityState (Get-WindowIdentityState $Window) (Get-RecordLabel $Window) 'revalidação da janela'
 }
 
 <#
@@ -426,6 +539,9 @@ function Close-OwnedWindow {
 function Stop-OwnedProcess {
   param($Owner, [string]$MainTitle = '')
   if ($null -eq $Owner) { return }
+  # Nada é feito sobre um registro cuja identidade não pode ser confirmada.
+  $state = Get-OwnedProcessState $Owner
+  if ($state.State -eq 'Unconfirmed') { throw [PocIdentityException]::new("[$(Get-RecordLabel $Owner)] encerramento cancelado: $($state.Reason)") }
   $p = $Owner.Process
   $result = [ordered]@{ label = $Owner.Label; pid = $Owner.Pid; method = 'já encerrado'; exitCode = $null; leftover = @() }
   $tree = @()
@@ -441,19 +557,24 @@ function Stop-OwnedProcess {
         try {
           $win = Find-OwnedWindow -Owner $Owner -Title $MainTitle -TimeoutSec 0
           if (Close-OwnedWindow -Window $win -TimeoutSec 5) { $result.method = 'WM_CLOSE' }
+        } catch [PocProcessExitedException] {
+          # O processo terminou entre a busca e a validação: não é erro.
         } catch [PocIdentityException] {
-          # O processo pode ter terminado entre a busca e a validação: não é erro.
+          # A janela pode ter sido destruída porque o processo está terminando.
           if ([PocNative]::IsRunning($p.SafeHandle)) { throw }
         }
         [void]$p.WaitForExit(5000)
       }
     }
     if ([PocNative]::IsRunning($p.SafeHandle)) {
-      $reason = Test-OwnedProcess $Owner
-      if ($reason) { throw [PocIdentityException]::new("[$($Owner.Label)] encerramento forçado cancelado: $reason") }
-      Write-PocLog AVISO "[$($Owner.Label)] não encerrou com WM_CLOSE; Kill() no handle do PID $($Owner.Pid)"
-      $p.Kill()
-      $result.method = 'Kill (handle próprio)'
+      # Revalidação imediatamente antes do Kill (no handle próprio).
+      $state = Get-OwnedProcessState $Owner
+      if ($state.State -eq 'Unconfirmed') { throw [PocIdentityException]::new("[$($Owner.Label)] encerramento forçado cancelado: $($state.Reason)") }
+      if ($state.State -eq 'Running') {
+        Write-PocLog AVISO "[$($Owner.Label)] não encerrou com WM_CLOSE; Kill() no handle do PID $($Owner.Pid)"
+        $p.Kill()
+        $result.method = 'Kill (handle próprio)'
+      }
     }
   }
   if (-not $p.WaitForExit(10000)) { throw "[$($Owner.Label)] processo $($Owner.Pid) não terminou após o encerramento" }
@@ -492,77 +613,121 @@ function Test-RectOverlap($a, $b) {
   $a.Left -lt $b.Right -and $b.Left -lt $a.Right -and $a.Top -lt $b.Bottom -and $b.Top -lt $a.Bottom
 }
 
+# Verdadeiro se o retângulo $inner está inteiramente dentro de $outer.
+function Test-RectContains($outer, $inner) {
+  $inner.Left -ge $outer.Left -and $inner.Top -ge $outer.Top -and $inner.Right -le $outer.Right -and $inner.Bottom -le $outer.Bottom
+}
+
+function Format-Rect($r) { '({0},{1})-({2},{3})' -f $r.Left, $r.Top, $r.Right, $r.Bottom }
+
 <#
-  Verifica a disposição planejada. $Stack lista as janelas de baixo para cima;
-  cada uma deve estar acima da anterior. A área da janela de topo da pilha
-  ($Stack[-1]) deve se sobrepor às demais janelas da pilha que não sejam a base,
-  e nenhuma janela estranha visível pode cobrir a área da segunda janela
-  (o fundo) por cima.
-  Retorna @{ Ok; Reasons } sem alterar nada.
+  Verifica a disposição planejada, sem alterar nada. $Stack lista as janelas
+  de baixo para cima; a segunda é o fundo de referência (ex.: fundo animado).
+
+    1. Identidade de todas as janelas da pilha (falha = exceção, sem repetição).
+    2. Cada janela da pilha: visível, não minimizada, não oculta pelo DWM
+       (cloaking com estado conhecido) e com retângulo conhecido e não vazio.
+    3. Ordem Z observada: cada janela acima da anterior (GW_HWNDPREV).
+    4. Geometria necessária: com 3 ou mais janelas, a de topo precisa estar
+       inteiramente contida no fundo (tudo o que fica atrás dela é o fundo).
+    5. Obstruções: qualquer janela fora da pilha, acima do fundo, que possa
+       cobri-lo. WS_EX_TRANSPARENT NÃO é tratado como transparência visual (só
+       altera o hit-testing e a ordem de pintura); estilos em camadas também
+       não. São ignoradas apenas janelas comprovadamente fora da tela:
+       destruídas, invisíveis, minimizadas, ocultas pelo DWM (estado conhecido)
+       ou com retângulo vazio. Estado de cloaking ou retângulo desconhecidos
+       contam como obstrução (conservador).
+
+  Retorna @{ Ok; Reasons; Obstructions }. Obstructions identifica cada janela
+  (HWND, PID, classe, estilo estendido, retângulo, incerta).
 #>
 function Test-ZOrder([object[]]$Stack) {
   $reasons = New-Object System.Collections.Generic.List[string]
+  $obstructions = New-Object System.Collections.Generic.List[object]
+  foreach ($w in $Stack) { Assert-WindowIdentity $w }
+  $info = @{}
   foreach ($w in $Stack) {
-    $r = Test-WindowIdentity $w
-    if ($r) { throw [PocIdentityException]::new("[$($w.Label)] identidade não confirmada na verificação da ordem Z: $r") }
+    $i = [PocNative]::Describe($w.Hwnd)
+    if ($null -eq $i) { throw [PocIdentityException]::new("[$($w.Label)] janela destruída durante a verificação da ordem Z") }
+    $info[$w.Hwnd] = $i
+    if (-not $i.Visible) { $reasons.Add("'$($w.Label)' não está visível") }
+    if ($i.Minimized) { $reasons.Add("'$($w.Label)' está minimizada") }
+    if (-not $i.CloakKnown) { $reasons.Add("estado de ocultação pelo DWM (cloaking) de '$($w.Label)' desconhecido") }
+    elseif ($i.Cloaked) { $reasons.Add("'$($w.Label)' está oculta pelo DWM (cloaked)") }
+    if (-not $i.RectKnown -or $i.Right -le $i.Left -or $i.Bottom -le $i.Top) { $reasons.Add("retângulo de '$($w.Label)' indisponível ou vazio") }
   }
-  for ($i = 1; $i -lt $Stack.Count; $i++) {
-    $above = @([PocNative]::WindowsAbove($Stack[$i - 1].Hwnd, 10000))
-    if ($above -notcontains $Stack[$i].Hwnd) { $reasons.Add("'$($Stack[$i].Label)' não está acima de '$($Stack[$i - 1].Label)'") }
+  for ($k = 1; $k -lt $Stack.Count; $k++) {
+    $above = @([PocNative]::WindowsAbove($Stack[$k - 1].Hwnd, 10000))
+    if ($above -notcontains $Stack[$k].Hwnd) { $reasons.Add("'$($Stack[$k].Label)' não está acima de '$($Stack[$k - 1].Label)'") }
   }
-  # A segunda janela da pilha é o fundo de referência (ex.: fundo animado).
   $ref = if ($Stack.Count -ge 2) { $Stack[1] } else { $Stack[0] }
-  $refInfo = [PocNative]::Describe($ref.Hwnd)
-  if ($refInfo.Minimized -or -not $refInfo.Visible) { $reasons.Add("'$($ref.Label)' não está visível") }
+  $refInfo = $info[$ref.Hwnd]
+  if ($Stack.Count -ge 3) {
+    $topInfo = $info[$Stack[-1].Hwnd]
+    if (-not (Test-RectContains $refInfo $topInfo)) {
+      $reasons.Add("'$($Stack[-1].Label)' $(Format-Rect $topInfo) não está inteiramente sobre '$($ref.Label)' $(Format-Rect $refInfo)")
+    }
+  }
   $mine = @($Stack | ForEach-Object { $_.Hwnd })
   foreach ($h in [PocNative]::WindowsAbove($ref.Hwnd, 10000)) {
     if ($mine -contains $h) { continue }
     $o = [PocNative]::Describe($h)
-    if ($null -eq $o -or -not $o.Visible -or $o.Cloaked -or $o.Minimized) { continue }
-    if (($o.ExStyle -band 0x20) -ne 0) { continue }   # WS_EX_TRANSPARENT: não recebe entrada nem cobre o conteúdo
-    if ($o.Right -le $o.Left -or $o.Bottom -le $o.Top) { continue }
-    if (Test-RectOverlap $o $refInfo) {
-      $reasons.Add(('janela de outro processo cobre o fundo: PID {0}, classe ''{1}'', retângulo ({2},{3})-({4},{5})' -f $o.Pid, (ConvertTo-SafeText $o.ClassName), $o.Left, $o.Top, $o.Right, $o.Bottom))
-    }
+    if ($null -eq $o -or -not $o.Visible -or $o.Minimized) { continue }
+    if ($o.CloakKnown -and $o.Cloaked) { continue }
+    if ($o.RectKnown -and ($o.Right -le $o.Left -or $o.Bottom -le $o.Top)) { continue }
+    $uncertain = -not $o.CloakKnown -or -not $o.RectKnown
+    if (-not $uncertain -and -not (Test-RectOverlap $o $refInfo)) { continue }
+    $obstructions.Add([pscustomobject]@{
+      Hwnd = $o.Hwnd; Pid = $o.Pid; ClassName = (ConvertTo-SafeText $o.ClassName); ExStyle = $o.ExStyle
+      Rect = (Format-Rect $o); Uncertain = $uncertain
+    })
+    $kind = if ($uncertain) { 'pode cobrir (estado desconhecido)' } else { 'cobre' }
+    $reasons.Add(('janela fora da pilha {0} o fundo: HWND 0x{1:X}, PID {2}, classe ''{3}'', estilo estendido 0x{4:X8}, retângulo {5}' -f $kind, $o.Hwnd, $o.Pid, (ConvertTo-SafeText $o.ClassName), $o.ExStyle, (Format-Rect $o)))
   }
-  if ($Stack.Count -ge 3) {
-    $top = [PocNative]::Describe($Stack[-1].Hwnd)
-    if (-not (Test-RectOverlap $top $refInfo)) { $reasons.Add("'$($Stack[-1].Label)' não se sobrepõe a '$($ref.Label)'") }
-  }
-  [pscustomobject]@{ Ok = ($reasons.Count -eq 0); Reasons = $reasons.ToArray() }
+  [pscustomobject]@{ Ok = ($reasons.Count -eq 0); Reasons = $reasons.ToArray(); Obstructions = $obstructions.ToArray() }
+}
+
+# Revalida os operandos imediatamente antes de uma operação nativa e a executa.
+# -TestHook (somente testes) é chamado antes da revalidação com (operação, tentativa).
+function Invoke-ValidatedOperation([string]$Operation, [int]$Attempt, [object[]]$Operands, [scriptblock]$TestHook, [scriptblock]$Call) {
+  if ($TestHook) { & $TestHook $Operation $Attempt }
+  foreach ($w in $Operands) { Assert-WindowIdentity $w }
+  & $Call
 }
 
 <#
   Solicita a ordem Z planejada e verifica o resultado. A janela de topo da
   pilha é ativada (SetForegroundWindow, sem simular teclado) e trazida ao topo;
   as demais, inclusive a base, são encaixadas logo abaixo da seguinte.
-  Até MaxAttempts tentativas totais com DelayMs entre elas. Falha de identidade
-  não é repetida: a exceção é propagada imediatamente.
+  Os operandos de cada chamada (Activate, RaiseNoActivate, PlaceBelow) são
+  revalidados imediatamente antes dela. Até MaxAttempts tentativas TOTAIS
+  (máximo 3) com DelayMs entre elas. Falha de identidade ou término de
+  processo não são repetidos: a exceção é propagada imediatamente.
   Retorna a lista de tentativas; lança PocZOrderException se não confirmar.
 #>
 function Set-VerifiedZOrder {
-  param([Parameter(Mandatory)] [object[]]$Stack, [ValidateRange(1, 3)] [int]$MaxAttempts = 3, [ValidateRange(0, 5000)] [int]$DelayMs = 500)
+  param([Parameter(Mandatory)] [object[]]$Stack, [ValidateRange(1, 3)] [int]$MaxAttempts = 3, [ValidateRange(0, 5000)] [int]$DelayMs = 500, [scriptblock]$TestHook)
   $attempts = New-Object System.Collections.Generic.List[object]
   $top = $Stack[-1]
   for ($n = 1; $n -le $MaxAttempts; $n++) {
     $errors = @()
     foreach ($w in $Stack) { Assert-WindowIdentity $w }
     # 1. Ativa a janela de topo (pode ser recusado pelo Windows; não é erro fatal).
-    $activated = [PocNative]::Activate($top.Hwnd)
+    $activated = Invoke-ValidatedOperation 'Activate' $n @($top) $TestHook { [PocNative]::Activate($top.Hwnd) }
     # 2. Traz a de topo para cima e encaixa as demais (inclusive a base) logo
     #    abaixo da seguinte. O posicionamento relativo não depende de a janela
     #    de topo ter vencido a janela em primeiro plano.
-    $e = [PocNative]::RaiseNoActivate($top.Hwnd)
+    $e = Invoke-ValidatedOperation 'RaiseNoActivate' $n @($top) $TestHook { [PocNative]::RaiseNoActivate($top.Hwnd) }
     if ($e -ne 0) { $errors += "SetWindowPos('$($top.Label)') erro $e" }
     for ($i = $Stack.Count - 2; $i -ge 0; $i--) {
-      $e = [PocNative]::PlaceBelow($Stack[$i].Hwnd, $Stack[$i + 1].Hwnd)
+      $e = Invoke-ValidatedOperation "PlaceBelow:$($Stack[$i].Label)" $n @($Stack[$i], $Stack[$i + 1]) $TestHook { [PocNative]::PlaceBelow($Stack[$i].Hwnd, $Stack[$i + 1].Hwnd) }
       if ($e -ne 0) { $errors += "SetWindowPos('$($Stack[$i].Label)') erro $e" }
     }
     Start-Sleep -Milliseconds 300
     $check = Test-ZOrder $Stack
     $reasons = @($errors) + @($check.Reasons)
     if (-not $check.Ok -and -not $activated) { $reasons += "ativação de '$($top.Label)' recusada pelo Windows (regras de primeiro plano)" }
-    $attempts.Add([pscustomobject]@{ attempt = $n; ok = $check.Ok -and -not $errors; activated = $activated; reasons = $reasons })
+    $attempts.Add([pscustomobject]@{ attempt = $n; ok = $check.Ok -and -not $errors; activated = $activated; reasons = $reasons; obstructions = $check.Obstructions })
     if ($check.Ok -and -not $errors) {
       Write-PocLog INFO "ordem Z confirmada na tentativa $n de $MaxAttempts"
       return $attempts.ToArray()
@@ -576,6 +741,66 @@ function Set-VerifiedZOrder {
   throw $ex
 }
 
-Export-ModuleMember -Function Set-PocLog, Write-PocLog, ConvertTo-SafeText, Start-OwnedProcess, Test-OwnedProcess,
-  Find-OwnedWindow, Test-NoOwnedWindow, Test-WindowIdentity, Assert-WindowIdentity, Close-OwnedWindow,
-  Stop-OwnedProcess, Get-ProcessTreePids, Get-DwmPid, Test-ZOrder, Set-VerifiedZOrder, ConvertTo-CommandLineArg
+<#
+  Acompanha um coletor (processo próprio) até ele terminar:
+    - App: término = registrado (o coletor detecta e grava Falha); identidade
+      não confirmada = PocIdentityException.
+    - Stack: ordem Z verificada a cada CheckIntervalMs (Test-ZOrder; falha de
+      identidade ou término de processo da pilha = exceção).
+  Em qualquer exceção (inclusive tempo limite), o coletor é encerrado pelo
+  handle próprio antes de propagar.
+  Retorna exitCode, zChecks, zViolations, firstViolation, maxCheckGapMs (maior
+  intervalo sem verificação: início->1ª, entre verificações e última->fim) e
+  zChecksSufficient (com Stack: ao menos uma verificação e nenhum intervalo
+  maior que 2 x CheckIntervalMs). -TestHook (somente testes) é chamado antes de
+  cada verificação com o número de verificações já feitas.
+#>
+function Watch-OwnedCollection {
+  param(
+    [Parameter(Mandatory)] $Collector, $App, [object[]]$Stack,
+    [Parameter(Mandatory)] [double]$TimeoutSec, [ValidateRange(200, 60000)] [int]$CheckIntervalMs = 5000,
+    [scriptblock]$TestHook
+  )
+  $r = [ordered]@{ exitCode = $null; zChecks = 0; zViolations = 0; firstViolation = $null; maxCheckGapMs = $null; zChecksSufficient = $null; appExited = $false }
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $lastCheckMs = 0.0; $maxGap = 0.0
+  try {
+    while (-not $Collector.Process.WaitForExit($CheckIntervalMs)) {
+      if ($sw.Elapsed.TotalSeconds -gt $TimeoutSec) { throw "tempo limite da coleta excedido (${TimeoutSec}s)" }
+      if ($App) {
+        $s = Get-OwnedProcessState $App
+        if ($s.State -eq 'Exited') { $r.appExited = $true; continue }   # o coletor detecta e registra o encerramento
+        Assert-IdentityState $s (Get-RecordLabel $App) 'acompanhamento da coleta'
+      }
+      if ($Stack) {
+        if ($TestHook) { & $TestHook $r.zChecks }
+        $z = Test-ZOrder $Stack
+        $now = $sw.Elapsed.TotalMilliseconds
+        $maxGap = [math]::Max($maxGap, $now - $lastCheckMs); $lastCheckMs = $now
+        $r.zChecks++
+        if (-not $z.Ok) {
+          $r.zViolations++
+          if ($null -eq $r.firstViolation) { $r.firstViolation = $z.Reasons -join ' | '; Write-PocLog AVISO "ordem Z alterada durante a coleta: $($r.firstViolation)" }
+        }
+      }
+    }
+  } catch {
+    if (-not $Collector.Process.HasExited) {
+      Write-PocLog ERRO "acompanhamento interrompido ($($_.Exception.Message)); encerrando o coletor $($Collector.Label)"
+      try { [void](Stop-OwnedProcess -Owner $Collector) } catch { Write-PocLog ERRO "encerramento do coletor: $($_.Exception.Message)" }
+    }
+    throw
+  }
+  $r.exitCode = $Collector.Process.ExitCode
+  if ($Stack) {
+    $maxGap = [math]::Max($maxGap, $sw.Elapsed.TotalMilliseconds - $lastCheckMs)
+    $r.maxCheckGapMs = [math]::Round($maxGap)
+    $r.zChecksSufficient = $r.zChecks -ge 1 -and $maxGap -le 2 * $CheckIntervalMs
+  }
+  [pscustomobject]$r
+}
+
+Export-ModuleMember -Function Set-PocLog, Write-PocLog, ConvertTo-SafeText, Start-OwnedProcess, Get-OwnedProcessState, Test-OwnedProcess,
+  Assert-OwnedProcess, Find-OwnedWindow, Test-NoOwnedWindow, Get-WindowIdentityState, Test-WindowIdentity, Assert-WindowIdentity,
+  Close-OwnedWindow, Stop-OwnedProcess, Get-ProcessTreePids, Get-DwmPid, Test-ZOrder, Set-VerifiedZOrder, Watch-OwnedCollection,
+  ConvertTo-CommandLineArg

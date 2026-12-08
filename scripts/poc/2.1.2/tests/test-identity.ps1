@@ -22,9 +22,48 @@ $ps = Join-Path $PSHOME 'powershell.exe'
 $Lab = 'Glass Lab ' + [char]0x2014 + ' PoC 2.1.2 (experimental)'
 $owned = New-Object System.Collections.Generic.List[object]
 
-function Start-Fake([string]$Label, [string]$Title, [string[]]$Extra = @()) {
+# Operações de teste sobre janelas ARTIFICIAIS criadas aqui: título (WM_SETTEXT) e estado de exibição.
+Add-Type -Namespace PocTest -Name Win -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeoutW(IntPtr h, uint msg, IntPtr w, string l, uint flags, uint timeout, out IntPtr result);
+[DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int cmd);
+'@
+Add-Type -AssemblyName System.Drawing
+function Set-TestTitle([long]$Hwnd, [string]$Title) {
+  $r = [IntPtr]::Zero
+  [void][PocTest.Win]::SendMessageTimeoutW([IntPtr]::new($Hwnd), 0x000C, [IntPtr]::Zero, $Title, 2, 2000, [ref]$r)   # WM_SETTEXT, SMTO_ABORTIFHUNG
+}
+function Show-TestWindow([long]$Hwnd, [int]$Cmd) { [void][PocTest.Win]::ShowWindowAsync([IntPtr]::new($Hwnd), $Cmd); Start-Sleep -Milliseconds 400 }
+# Ordem relativa (de baixo para cima) sem ativar: não depende do direito de primeiro plano.
+function Set-TestOrder([object[]]$BottomToTop) {
+  for ($i = $BottomToTop.Count - 2; $i -ge 0; $i--) { [void][PocNative]::PlaceBelow($BottomToTop[$i].Hwnd, $BottomToTop[$i + 1].Hwnd) }
+  Start-Sleep -Milliseconds 300
+}
+function Test-IsAbove([long]$Upper, [long]$Lower) { @([PocNative]::WindowsAbove($Lower, 10000)) -contains $Upper }
+function Get-ScreenPixel([int]$X, [int]$Y) {
+  $bmp = New-Object System.Drawing.Bitmap 1, 1
+  try { $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($X, $Y, 0, 0, $bmp.Size); $g.Dispose(); $bmp.GetPixel(0, 0) } finally { $bmp.Dispose() }
+}
+# Processo auxiliar artificial que muda o título de uma janela de teste após um atraso.
+$setTitleScript = Join-Path $work 'set-title.ps1'
+[IO.File]::WriteAllText($setTitleScript, @'
+param([long]$Hwnd, [string]$Title, [int]$DelayMs)
+Add-Type -Namespace PocTestHelper -Name Win -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeoutW(IntPtr h, uint msg, IntPtr w, string l, uint flags, uint timeout, out IntPtr result);'
+Start-Sleep -Milliseconds $DelayMs
+$r = [IntPtr]::Zero
+[void][PocTestHelper.Win]::SendMessageTimeoutW([IntPtr]::new($Hwnd), 0x000C, [IntPtr]::Zero, $Title, 2, 2000, [ref]$r)
+'@, [Text.UTF8Encoding]::new($true))
+function Start-DelayedTitle([long]$Hwnd, [string]$Title, [int]$DelayMs) {
+  $h = Start-OwnedProcess -FilePath $ps -NoWindow -Label 'titulo-atrasado' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $setTitleScript, '-Hwnd', $Hwnd, '-Title', $Title, '-DelayMs', $DelayMs)
+  $owned.Add($h); $h
+}
+function New-FakeCollector([string]$Label, [int]$Ms) {
+  $c = Start-OwnedProcess -FilePath $ps -NoWindow -Label $Label -ArgumentList @('-NoProfile', '-Command', "Start-Sleep -Milliseconds $Ms; exit 0")
+  $owned.Add($c); $c
+}
+
+function Start-Fake([string]$Label, [string]$Title, [string[]]$Extra = @(), [int]$Lifetime = 300) {
   $log = Join-Path $work "$Label.log"
-  $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $fake, '-Title', $Title, '-LogPath', $log, '-LifetimeSec', '300') + $Extra
+  $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $fake, '-Title', $Title, '-LogPath', $log, '-LifetimeSec', $Lifetime) + $Extra
   $o = Start-OwnedProcess -FilePath $ps -ArgumentList $a -Label $Label -NoWindow
   $o | Add-Member NoteProperty Log $log
   $o | Add-Member NoteProperty Title $Title
@@ -56,7 +95,8 @@ try {
   $graceful = Start-Fake 'encerramento-normal' 'Dark Liquid Glass Windows' @('-X', '1320', '-Y', '284', '-Width', '220', '-Height', '60')
   $stubborn = Start-Fake 'recusa-wm-close' 'Dark Liquid Glass Windows' @('-CancelClose', '-X', '1340', '-Y', '308', '-Width', '220', '-Height', '60')
   $pidReuse = Start-Fake 'pid-reutilizado' 'Dark Liquid Glass Windows' @('-CancelClose', '-X', '1360', '-Y', '332', '-Width', '220', '-Height', '60')
-  foreach ($d in $decoys + @($similarOnly, $crash, $graceful, $stubborn, $pidReuse)) { [void](Find-OwnedWindow -Owner $d -Title $d.Title -TimeoutSec 30) }
+  $disc = Start-Fake 'descoberta' 'Descoberta A' @('-CancelClose', '-SecondTitle', 'Descoberta B', '-X', '1380', '-Y', '356', '-Width', '220', '-Height', '60')
+  foreach ($d in $decoys + @($similarOnly, $crash, $graceful, $stubborn, $pidReuse, $disc)) { [void](Find-OwnedWindow -Owner $d -Title $d.Title -TimeoutSec 30) }
 
   Write-Host 'Identificação'
   $savedWindow = $null
@@ -71,6 +111,79 @@ try {
   }
   Invoke-TestCase 'outro processo com título idêntico não é aceito' {
     Assert-Throws { Find-OwnedWindow -Owner $similarOnly -Title $Lab -TimeoutSec 2 } ([PocIdentityException]) 'não encontrada' 'busca'
+  }
+
+  Write-Host 'Vínculo entre o PID registrado e o handle (Correção 01)'
+  Invoke-TestCase 'PID correto: identidade confirmada' {
+    Assert-Equal 'Running' (Get-OwnedProcessState $pidReuse).State 'estado'
+    Assert-Equal $null (Test-OwnedProcess $pidReuse) 'motivo'
+  }
+  Invoke-TestCase 'PID adulterado para zero: recusado, nada enviado' {
+    $zero = Copy-Record $pidReuse @{ Pid = 0 }
+    $s = Get-OwnedProcessState $zero
+    Assert-Equal 'Unconfirmed' $s.State 'estado'; Assert-True ($s.Reason -like '*PID registrado inválido*') "motivo: $($s.Reason)"
+    Assert-Throws { Find-OwnedWindow -Owner $zero -Title 'Dark Liquid Glass Windows' -TimeoutSec 1 } ([PocIdentityException]) '' 'busca'
+    Assert-Throws { Stop-OwnedProcess -Owner $zero -MainTitle 'Dark Liquid Glass Windows' } ([PocIdentityException]) '' 'encerramento'
+    Assert-True (-not $pidReuse.Process.HasExited) 'processo intacto'; Assert-Equal 0 @(Get-CloseLog $pidReuse).Count 'nenhum WM_CLOSE'
+  }
+  Invoke-TestCase 'PID de outro processo artificial com o handle original: recusado, janela do outro não é aceita' {
+    $decoy = $decoys | Where-Object Label -eq 'isca-identica'
+    $forged = Copy-Record $pidReuse @{ Pid = $decoy.Pid }
+    Assert-True ((Test-OwnedProcess $forged) -like "*não corresponde ao PID $($pidReuse.Pid) do handle*") "motivo: $(Test-OwnedProcess $forged)"
+    # Antes da correção, esta busca aceitava a janela da isca como pertencente ao registro.
+    Assert-Throws { Find-OwnedWindow -Owner $forged -Title $Lab -TimeoutSec 1 } ([PocIdentityException]) 'não corresponde' 'busca da janela do outro processo'
+    Assert-Throws { Stop-OwnedProcess -Owner $forged -MainTitle $Lab } ([PocIdentityException]) '' 'encerramento'
+    Assert-Equal 0 @(Get-CloseLog $decoy).Count 'isca não recebeu WM_CLOSE'; Assert-True (-not $decoy.Process.HasExited) 'isca intacta'
+  }
+  Invoke-TestCase 'handle válido associado a PID incorreto: recusado' {
+    $decoy = $decoys | Where-Object Label -eq 'isca-identica'
+    # Handle, horário de criação e imagem da isca; PID de outro processo de teste.
+    $mixed = Copy-Record $decoy @{ Pid = $pidReuse.Pid }
+    Assert-Equal 'Unconfirmed' (Get-OwnedProcessState $mixed).State 'estado'
+    $w = Find-OwnedWindow -Owner $pidReuse -Title 'Dark Liquid Glass Windows' -TimeoutSec 5
+    $win = [pscustomobject]@{ Label = 'mista'; Owner = $mixed; Hwnd = $w.Hwnd; Title = $w.Title; ClassName = $w.ClassName }
+    Assert-Throws { Close-OwnedWindow -Window $win } ([PocIdentityException]) '' 'WM_CLOSE'
+    Assert-Equal 0 @(Get-CloseLog $pidReuse).Count 'nenhum WM_CLOSE'
+  }
+
+  Write-Host 'Mudanças durante a descoberta (Correção 01)'
+  Invoke-TestCase 'mudança transitória durante a descoberta: candidata descartada e busca continua até dados coerentes' {
+    $script:hookCalls = 0
+    $hook = {
+      param($h)
+      $script:hookCalls++
+      if ($script:hookCalls -eq 1) {
+        Set-TestTitle $h 'Descoberta A (transitória)'
+        $script:restorer = Start-DelayedTitle $h 'Descoberta A' 800   # restaura depois de alguns ciclos de busca
+      }
+    }
+    $w = Find-OwnedWindow -Owner $disc -Title 'Descoberta A' -TimeoutSec 15 -TestHookBeforeConfirm $hook
+    Assert-True ($script:hookCalls -ge 2) "a primeira candidata foi descartada e a busca continuou (chamadas: $($script:hookCalls))"
+    Assert-Equal 'Descoberta A' $w.Title 'registro com o título solicitado'
+    Assert-Equal $null (Test-WindowIdentity $w) 'registro coerente com a janela'
+    Assert-True ((Get-Content -LiteralPath (Join-Path $work 'test.log') -Raw -Encoding UTF8) -like '*candidata descartada*título diferente*') 'descarte registrado no log'
+    [void]$script:restorer.Process.WaitForExit(10000)
+  }
+  Invoke-TestCase 'título alterado durante a descoberta: candidata descartada, nada registrado' {
+    $hook = { param($h) Set-TestTitle $h 'Descoberta A (alterada)' }
+    Assert-Throws { Find-OwnedWindow -Owner $disc -Title 'Descoberta A' -TimeoutSec 1 -TestHookBeforeConfirm $hook } ([PocIdentityException]) 'título diferente' 'busca'
+    Assert-Equal 'Descoberta A (alterada)' ([PocNative]::Describe(@([PocNative]::FindTopLevel($disc.Pid, 'Descoberta A (alterada)'))[0])).Title 'pré-condição: título de fato alterado'
+    Assert-Equal 0 @(Get-CloseLog $disc).Count 'nenhum WM_CLOSE'
+  }
+  Invoke-TestCase 'janela destruída durante a descoberta (processo vivo): candidata descartada' {
+    # Registro obtido antes, para conferir depois que ele também é recusado.
+    $script:discB = Find-OwnedWindow -Owner $disc -Title 'Descoberta B' -TimeoutSec 5
+    $hook = {
+      param($h)
+      [void][PocNative]::PostClose($h)   # janela artificial deste teste
+      $d = [DateTime]::UtcNow.AddSeconds(5)
+      while ([PocNative]::WindowExists($h) -and [DateTime]::UtcNow -lt $d) { Start-Sleep -Milliseconds 50 }
+    }
+    Assert-Throws { Find-OwnedWindow -Owner $disc -Title 'Descoberta B' -TimeoutSec 1 -TestHookBeforeConfirm $hook } ([PocIdentityException]) 'destruída durante a descoberta' 'busca'
+    Assert-True (-not [PocNative]::WindowExists($script:discB.Hwnd)) 'pré-condição: janela destruída'
+    Assert-True (-not $disc.Process.HasExited) 'processo continua em execução'
+    Assert-True ((Test-WindowIdentity $script:discB) -like '*não existe mais*') 'registro antigo recusado'
+    Assert-Throws { Close-OwnedWindow -Window $script:discB } ([PocIdentityException]) '' 'WM_CLOSE no registro antigo'
   }
   Invoke-TestCase 'maiúsculas/minúsculas e sufixos não correspondem' {
     foreach ($t in @($Lab.ToLowerInvariant(), $Lab.ToUpperInvariant(), "$Lab 2", "$Lab (1)", 'Glass Lab')) {
@@ -98,10 +211,11 @@ try {
       Assert-Throws { Close-OwnedWindow -Window $w } ([PocIdentityException]) '' ('WM_CLOSE para 0x{0:X}' -f $h)
     }
   }
-  Invoke-TestCase 'janela já destruída: registro antigo é recusado' {
+  Invoke-TestCase 'janela já destruída com o processo encerrado: registro antigo é recusado' {
     Assert-True ($null -ne $script:savedWindow) 'registro do primeiro teste'
     Assert-True ($null -ne (Test-WindowIdentity $script:savedWindow)) 'identidade recusada'
-    Assert-Throws { Close-OwnedWindow -Window $script:savedWindow } ([PocIdentityException]) '' 'WM_CLOSE'
+    # O processo terminou junto com a janela: término (não identidade); nada é enviado.
+    Assert-Throws { Close-OwnedWindow -Window $script:savedWindow } ([PocProcessExitedException]) 'encerrado' 'WM_CLOSE'
   }
   Invoke-TestCase 'HWND de outro processo (reutilização de HWND) é recusado' {
     $decoy = $decoys | Where-Object Label -eq 'isca-identica'
@@ -134,7 +248,10 @@ try {
     $w = Find-OwnedWindow -Owner $crash -Title $Lab -TimeoutSec 10
     $crash.Process.Kill(); [void]$crash.Process.WaitForExit(5000)   # simula falha (processo de teste próprio)
     Assert-True ((Test-WindowIdentity $w) -like '*encerrado*') 'identidade recusada'
-    Assert-Throws { Close-OwnedWindow -Window $w } ([PocIdentityException]) '' 'WM_CLOSE'
+    Assert-Equal 'Exited' (Get-OwnedProcessState $crash).State 'término distinguido de identidade não confirmada'
+    Assert-Throws { Close-OwnedWindow -Window $w } ([PocProcessExitedException]) 'encerrado' 'WM_CLOSE'
+    # O mesmo processo encerrado com o registro adulterado continua sendo identidade não confirmada.
+    Assert-Equal 'Unconfirmed' (Get-OwnedProcessState (Copy-Record $crash @{ Pid = $graceful.Pid })).State 'registro adulterado de processo encerrado'
     $r = Stop-OwnedProcess -Owner $crash -MainTitle $Lab
     Assert-Equal 'já encerrado' $r.method 'método'
   }
@@ -163,7 +280,13 @@ try {
     (Find-OwnedWindow -Owner $zBack -Title 'Z fundo' -TimeoutSec 30)
     (Find-OwnedWindow -Owner $zTop -Title 'Z topo' -TimeoutSec 30)
   )
-  Invoke-TestCase 'ordem Z solicitada e confirmada' {
+  # Pré-condição comum: a pilha artificial em ordem válida e sem obstruções.
+  function Assert-StackReady {
+    Set-TestOrder $stack
+    $z = Test-ZOrder $stack
+    if (-not $z.Ok) { throw "INCONCLUSIVO: pilha artificial não está em disposição válida antes do teste: $($z.Reasons -join ' | ')" }
+  }
+  Invoke-TestCase 'ordem Z solicitada e confirmada (cenário válido)' {
     # Começa invertida (topo < fundo < principal), com posicionamento relativo:
     # HWND_TOP pode ser recusado conforme a janela em primeiro plano.
     [void][PocNative]::PlaceBelow($stack[1].Hwnd, $stack[0].Hwnd)
@@ -175,55 +298,215 @@ try {
       # Janela de um aplicativo do usuário (fora dos processos de teste) cobrindo a
       # área, com a ativação recusada: o ambiente impede a verificação positiva.
       $testPids = @($owned | ForEach-Object { $_.Pid })
-      $reasons = @($_.Exception.Data['attempts'] | ForEach-Object { $_.reasons }) -join ' '
-      $foreign = @([regex]::Matches($reasons, 'cobre o fundo: PID (\d+)') | ForEach-Object { [int]$_.Groups[1].Value } | Where-Object { $testPids -notcontains $_ } | Sort-Object -Unique)
-      if ($foreign.Count -and $reasons -like '*ativação*recusada*') { throw "INCONCLUSIVO: janela de outro aplicativo (PID $($foreign -join ', ')) cobre a área de teste e a ativação foi recusada" }
+      $att = @($_.Exception.Data['attempts'])
+      $foreign = @($att | ForEach-Object { $_.obstructions } | Where-Object { $_ -and $testPids -notcontains $_.Pid } | ForEach-Object { $_.Pid } | Sort-Object -Unique)
+      if ($foreign.Count -and (($att | ForEach-Object { $_.reasons }) -join ' ') -like '*ativação*recusada*') { throw "INCONCLUSIVO: janela de outro aplicativo (PID $($foreign -join ', ')) cobre a área de teste e a ativação foi recusada" }
       throw
     }
     Assert-True $a[-1].ok 'confirmada'; Assert-True ($a.Count -le 3) 'no máximo 3 tentativas'
-    Assert-True (Test-ZOrder $stack).Ok 'verificação independente'
+    $z = Test-ZOrder $stack
+    Assert-True $z.Ok 'verificação independente'; Assert-Equal 0 @($z.Obstructions).Count 'sem obstruções'
   }
-  Invoke-TestCase 'janela estranha sobre o fundo: 3 tentativas e cancelamento' {
+
+  Write-Host 'Validação da disposição (Correção 04)'
+  Invoke-TestCase 'janela da pilha minimizada -> recusada' {
+    Assert-StackReady
+    try {
+      Show-TestWindow $stack[1].Hwnd 7   # SW_SHOWMINNOACTIVE
+      if (-not ([PocNative]::Describe($stack[1].Hwnd)).Minimized) { throw 'INCONCLUSIVO: a janela artificial não foi minimizada' }
+      $z = Test-ZOrder $stack
+      Assert-True (-not $z.Ok) 'recusada'
+      Assert-True (($z.Reasons -join ' ') -like "*'$($stack[1].Label)' está minimizada*") "motivo: $($z.Reasons -join ' | ')"
+    } finally { Show-TestWindow $stack[1].Hwnd 4; Set-TestOrder $stack }   # SW_SHOWNOACTIVATE
+  }
+  Invoke-TestCase 'janela da pilha invisível -> recusada' {
+    Assert-StackReady
+    try {
+      Show-TestWindow $stack[1].Hwnd 0   # SW_HIDE
+      if (([PocNative]::Describe($stack[1].Hwnd)).Visible) { throw 'INCONCLUSIVO: a janela artificial não foi ocultada' }
+      $z = Test-ZOrder $stack
+      Assert-True (-not $z.Ok) 'recusada'
+      Assert-True (($z.Reasons -join ' ') -like "*'$($stack[1].Label)' não está visível*") "motivo: $($z.Reasons -join ' | ')"
+    } finally { Show-TestWindow $stack[1].Hwnd 4; Set-TestOrder $stack }
+  }
+  Invoke-TestCase 'janela cloaked (simulação controlada pelo próprio processo) -> recusada na pilha; ignorada fora dela' {
+    Assert-StackReady
+    $cl = Start-Fake 'z-oculta' 'Z oculta' @('-CloakAfterSec', '6', '-X', '1100', '-Y', '650', '-Width', '400', '-Height', '150')
+    try {
+      $clWin = Find-OwnedWindow -Owner $cl -Title 'Z oculta' -TimeoutSec 5
+      $d = [DateTime]::UtcNow.AddSeconds(12)
+      while (-not ([PocNative]::Describe($clWin.Hwnd)).Cloaked -and [DateTime]::UtcNow -lt $d) { Start-Sleep -Milliseconds 200 }
+      $info = [PocNative]::Describe($clWin.Hwnd)
+      if (-not ($info.CloakKnown -and $info.Cloaked)) { throw 'INCONCLUSIVO: o DWM não informou a janela artificial como cloaked' }
+      Assert-True $info.Visible 'pré-condição: IsWindowVisible continua verdadeiro (só o DWM a oculta)'
+      $cs = @($stack[0], $stack[1], $clWin); Set-TestOrder $cs
+      $z = Test-ZOrder $cs
+      Assert-True (-not $z.Ok) 'pilha com janela cloaked recusada'
+      Assert-True (($z.Reasons -join ' ') -like '*oculta pelo DWM (cloaked)*') "motivo: $($z.Reasons -join ' | ')"
+      # Fora da pilha e acima do fundo: estado conhecido "oculta" não é obstrução.
+      Set-TestOrder @($stack + $clWin)
+      Assert-True (Test-IsAbove $clWin.Hwnd $stack[1].Hwnd) 'pré-condição: janela cloaked acima do fundo'
+      Assert-True (@((Test-ZOrder $stack).Obstructions | ForEach-Object { $_.Hwnd }) -notcontains $clWin.Hwnd) 'janela cloaked não contada como obstrução'
+    } finally { [void](Stop-OwnedProcess -Owner $cl -MainTitle 'Z oculta') }
+  }
+  Invoke-TestCase 'obstrução por outra janela artificial -> identificada pelo HWND' {
+    Assert-StackReady
+    $ob = Start-Fake 'z-obstrucao-relativa' 'Z obstrucao relativa' @('-X', '1400', '-Y', '700', '-Width', '300', '-Height', '150')
+    try {
+      $obWin = Find-OwnedWindow -Owner $ob -Title 'Z obstrucao relativa' -TimeoutSec 30
+      Set-TestOrder @($stack + $obWin)
+      if (-not (Test-IsAbove $obWin.Hwnd $stack[1].Hwnd)) { throw 'INCONCLUSIVO: a janela de obstrução não ficou acima do fundo' }
+      $z = Test-ZOrder $stack
+      Assert-True (-not $z.Ok) 'recusada'
+      $hit = @($z.Obstructions | Where-Object { $_.Hwnd -eq $obWin.Hwnd })
+      Assert-Equal 1 $hit.Count "a obstrução identificada é a janela artificial (obstruções: $(@($z.Obstructions | ForEach-Object { '0x{0:X}/PID {1}' -f $_.Hwnd, $_.Pid }) -join ', '))"
+      Assert-Equal $ob.Pid $hit[0].Pid 'PID da obstrução'
+    } finally { [void](Stop-OwnedProcess -Owner $ob -MainTitle 'Z obstrucao relativa') }
+  }
+  Invoke-TestCase 'janela WS_EX_TRANSPARENT visualmente opaca -> tratada como obstrução' {
+    Assert-StackReady
+    $tx = Start-Fake 'z-ex-transparente' 'Z ex-transparente' @('-ExTransparent', '-X', '1450', '-Y', '720', '-Width', '260', '-Height', '140')
+    try {
+      $txWin = Find-OwnedWindow -Owner $tx -Title 'Z ex-transparente' -TimeoutSec 30
+      $d = [DateTime]::UtcNow.AddSeconds(5)
+      while ((([PocNative]::Describe($txWin.Hwnd)).ExStyle -band 0x20) -eq 0 -and [DateTime]::UtcNow -lt $d) { Start-Sleep -Milliseconds 100 }
+      $info = [PocNative]::Describe($txWin.Hwnd)
+      if (($info.ExStyle -band 0x20) -eq 0) { throw 'INCONCLUSIVO: WS_EX_TRANSPARENT não foi aplicado à janela artificial' }
+      Set-TestOrder @($stack + $txWin)
+      if (-not (Test-IsAbove $txWin.Hwnd $stack[1].Hwnd)) { throw 'INCONCLUSIVO: a janela WS_EX_TRANSPARENT não ficou acima do fundo' }
+      # Pré-condição visual: o pixel no centro da janela é a cor de fundo dela (40, 40, 48), não o que está atrás.
+      $px = Get-ScreenPixel ([int](($info.Left + $info.Right) / 2)) ([int](($info.Top + $info.Bottom) / 2))
+      if ($px.R -ne 40 -or $px.G -ne 40 -or $px.B -ne 48) { throw "INCONCLUSIVO: opacidade não confirmada na tela (pixel $($px.R),$($px.G),$($px.B))" }
+      $z = Test-ZOrder $stack
+      Assert-True (-not $z.Ok) 'recusada (antes da correção, esta janela era ignorada)'
+      Assert-Equal 1 @($z.Obstructions | Where-Object { $_.Hwnd -eq $txWin.Hwnd -and ($_.ExStyle -band 0x20) }).Count 'obstrução WS_EX_TRANSPARENT identificada pelo HWND'
+    } finally { [void](Stop-OwnedProcess -Owner $tx -MainTitle 'Z ex-transparente') }
+  }
+  Invoke-TestCase 'topo só parcialmente sobre o fundo (sobreposição necessária ausente) -> recusada' {
+    Assert-StackReady
+    $pt = Start-Fake 'z-parcial' 'Z parcial' @('-X', '1600', '-Y', '800', '-Width', '300', '-Height', '150')
+    try {
+      $ptWin = Find-OwnedWindow -Owner $pt -Title 'Z parcial' -TimeoutSec 30
+      $ps2 = @($stack[0], $stack[1], $ptWin); Set-TestOrder $ps2
+      $z = Test-ZOrder $ps2
+      Assert-True (-not $z.Ok) 'recusada (antes da correção, qualquer interseção era aceita)'
+      Assert-True (($z.Reasons -join ' ') -like "*'$($ptWin.Label)'*não está inteiramente sobre*") "motivo: $($z.Reasons -join ' | ')"
+    } finally { [void](Stop-OwnedProcess -Owner $pt -MainTitle 'Z parcial'); Set-TestOrder $stack }
+  }
+  Invoke-TestCase 'janela estranha topmost sobre o fundo: 3 tentativas e cancelamento, obstrução identificada' {
     $occ = Start-Fake 'z-obstrucao' 'Z obstrucao' @('-TopMost', '-X', '1460', '-Y', '700', '-Width', '300', '-Height', '150')
-    $occWin = Find-OwnedWindow -Owner $occ -Title 'Z obstrucao' -TimeoutSec 30
-    # Pré-condição: a obstrução precisa ser de fato "topmost" (WS_EX_TOPMOST).
-    $deadline = [DateTime]::UtcNow.AddSeconds(5)
-    while (-not ([PocNative]::Describe($occWin.Hwnd)).TopMost -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
-    if (-not ([PocNative]::Describe($occWin.Hwnd)).TopMost) {
-      [void](Stop-OwnedProcess -Owner $occ -MainTitle 'Z obstrucao')
-      throw 'INCONCLUSIVO: o Windows não aplicou WS_EX_TOPMOST à janela de obstrução (processo de teste sem primeiro plano)'
-    }
-    $sw = [Diagnostics.Stopwatch]::StartNew()
-    $ex = Assert-Throws { Set-VerifiedZOrder -Stack $stack -DelayMs 500 } ([PocZOrderException]) '3 tentativas' 'cancelamento'
-    $att = @($ex.Data['attempts'])
-    Assert-Equal 3 $att.Count 'tentativas registradas'
-    Assert-True ($att[0].reasons -join ' ' -like '*cobre o fundo*') "motivo: $($att[0].reasons -join ' ')"
-    Assert-True ($sw.Elapsed.TotalSeconds -lt 10) "tempo limitado ($([int]$sw.Elapsed.TotalSeconds)s)"
-    [void](Stop-OwnedProcess -Owner $occ -MainTitle 'Z obstrucao')
+    try {
+      $occWin = Find-OwnedWindow -Owner $occ -Title 'Z obstrucao' -TimeoutSec 30
+      # Pré-condição: a obstrução precisa ser de fato "topmost" (WS_EX_TOPMOST).
+      $deadline = [DateTime]::UtcNow.AddSeconds(5)
+      while (-not ([PocNative]::Describe($occWin.Hwnd)).TopMost -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+      if (-not ([PocNative]::Describe($occWin.Hwnd)).TopMost) { throw 'INCONCLUSIVO: o Windows não aplicou WS_EX_TOPMOST à janela de obstrução (processo de teste sem primeiro plano)' }
+      $sw = [Diagnostics.Stopwatch]::StartNew()
+      $ex = Assert-Throws { Set-VerifiedZOrder -Stack $stack -DelayMs 500 } ([PocZOrderException]) '3 tentativas' 'cancelamento'
+      $att = @($ex.Data['attempts'])
+      Assert-Equal 3 $att.Count 'tentativas registradas'
+      foreach ($a in $att) { Assert-True (@($a.obstructions | ForEach-Object { $_.Hwnd }) -contains $occWin.Hwnd) "tentativa $($a.attempt): obstrução artificial identificada pelo HWND" }
+      Assert-True ($sw.Elapsed.TotalSeconds -lt 10) "tempo limitado ($([int]$sw.Elapsed.TotalSeconds)s)"
+    } finally { [void](Stop-OwnedProcess -Owner $occ -MainTitle 'Z obstrucao') }
   }
-  Invoke-TestCase 'ordem impossível de confirmar: exatamente 3 tentativas, intervalo limitado e cancelamento' {
+  Invoke-TestCase 'ordem impossível de confirmar (sem sobreposição): exatamente 3 tentativas, intervalo limitado e cancelamento' {
     # A janela de topo não se sobrepõe ao fundo: a verificação falha sempre,
     # independentemente das janelas do usuário.
     $far = Start-Fake 'z-distante' 'Z distante' @('-X', '700', '-Y', '420', '-Width', '200', '-Height', '100')
-    $farStack = @($stack[0], $stack[1], (Find-OwnedWindow -Owner $far -Title 'Z distante' -TimeoutSec 30))
-    $sw = [Diagnostics.Stopwatch]::StartNew()
-    $ex = Assert-Throws { Set-VerifiedZOrder -Stack $farStack -DelayMs 500 } ([PocZOrderException]) '3 tentativas' 'cancelamento'
-    $att = @($ex.Data['attempts'])
-    Assert-Equal 3 $att.Count 'tentativas registradas'
-    Assert-True (@($att | Where-Object { -not $_.ok }).Count -eq 3) 'todas registradas como não confirmadas'
-    Assert-True ($att[2].reasons -join ' ' -like '*não se sobrepõe*') "motivo: $($att[2].reasons -join ' ')"
-    Assert-True ($sw.Elapsed.TotalSeconds -lt 6) "tempo limitado ($([math]::Round($sw.Elapsed.TotalSeconds, 1))s)"
-    [void](Stop-OwnedProcess -Owner $far -MainTitle 'Z distante')
+    try {
+      $farStack = @($stack[0], $stack[1], (Find-OwnedWindow -Owner $far -Title 'Z distante' -TimeoutSec 30))
+      $sw = [Diagnostics.Stopwatch]::StartNew()
+      $ex = Assert-Throws { Set-VerifiedZOrder -Stack $farStack -DelayMs 500 } ([PocZOrderException]) '3 tentativas' 'cancelamento'
+      $att = @($ex.Data['attempts'])
+      Assert-Equal 3 $att.Count 'tentativas registradas'
+      Assert-True (@($att | Where-Object { -not $_.ok }).Count -eq 3) 'todas registradas como não confirmadas'
+      Assert-True ($att[2].reasons -join ' ' -like '*não está inteiramente sobre*') "motivo: $($att[2].reasons -join ' ')"
+      Assert-True ($sw.Elapsed.TotalSeconds -lt 6) "tempo limitado ($([math]::Round($sw.Elapsed.TotalSeconds, 1))s)"
+    } finally { [void](Stop-OwnedProcess -Owner $far -MainTitle 'Z distante'); Set-TestOrder $stack }
   }
-  Invoke-TestCase 'falha de identidade na ordem Z: sem novas tentativas' {
+
+  Write-Host 'Revalidação das operações nativas (Correção 05)'
+  Invoke-TestCase 'identidade modificada antes de uma operação intermediária: operação não executada, sem novas tentativas' {
+    Set-TestOrder @($stack[2], $stack[1], $stack[0])   # invertida: o fundo fica abaixo da principal
+    if (-not (Test-IsAbove $stack[0].Hwnd $stack[1].Hwnd)) { throw 'INCONCLUSIVO: ordem inicial invertida não estabelecida' }
+    $script:ops = New-Object System.Collections.Generic.List[string]
+    $hook = { param($op, $n) $script:ops.Add("${n}:$op"); if ($op -eq "PlaceBelow:$($script:stack[1].Label)") { Set-TestTitle $script:stack[1].Hwnd 'Z fundo (alterado)' } }
+    try {
+      Assert-Throws { Set-VerifiedZOrder -Stack $stack -DelayMs 2000 -TestHook $hook } ([PocIdentityException]) 'título' 'identidade'
+    } finally { Set-TestTitle $stack[1].Hwnd 'Z fundo' }
+    Assert-Equal "1:Activate,1:RaiseNoActivate,1:PlaceBelow:$($stack[1].Label)" ($script:ops -join ',') 'operações solicitadas (nenhuma depois da alteração)'
+    Assert-True (Test-IsAbove $stack[0].Hwnd $stack[1].Hwnd) 'PlaceBelow do fundo não executado (o fundo continua abaixo da principal)'
+    Assert-Equal $null (Test-WindowIdentity $stack[1]) 'título restaurado para os testes seguintes'
+  }
+  Invoke-TestCase 'falha de identidade durante a 2ª tentativa: interrompe sem 3ª tentativa' {
+    $far = Start-Fake 'z-distante-2' 'Z distante 2' @('-X', '700', '-Y', '420', '-Width', '200', '-Height', '100')
+    try {
+      $farWin = Find-OwnedWindow -Owner $far -Title 'Z distante 2' -TimeoutSec 30
+      $script:farHwnd = $farWin.Hwnd
+      $script:ops = New-Object System.Collections.Generic.List[string]
+      $hook = { param($op, $n) $script:ops.Add("${n}:$op"); if ($n -eq 2 -and $op -eq 'Activate') { Set-TestTitle $script:farHwnd 'Z distante 2 (alterada)' } }
+      $sw = [Diagnostics.Stopwatch]::StartNew()
+      Assert-Throws { Set-VerifiedZOrder -Stack @($stack[0], $stack[1], $farWin) -DelayMs 500 -TestHook $hook } ([PocIdentityException]) '' 'identidade'
+      Assert-Equal '2:Activate' $script:ops[-1] 'última operação solicitada'
+      Assert-Equal 0 @($script:ops | Where-Object { $_ -like '3:*' }).Count 'nenhuma 3ª tentativa'
+      Assert-True ($sw.Elapsed.TotalSeconds -lt 5) "tempo limitado ($([math]::Round($sw.Elapsed.TotalSeconds, 1))s)"
+    } finally { [void](Stop-OwnedProcess -Owner $far -MainTitle 'Z distante 2 (alterada)'); Set-TestOrder $stack }
+  }
+  Invoke-TestCase 'processo encerrado durante a coleta: registrado como término, não como identidade' {
+    $short = Start-Fake 'app-curta' 'App curta' @('-X', '1400', '-Y', '380', '-Width', '200', '-Height', '60') -Lifetime 5
+    $sw0 = [Diagnostics.Stopwatch]::StartNew()
+    $shortWin = Find-OwnedWindow -Owner $short -Title 'App curta' -TimeoutSec 4
+    $coll = New-FakeCollector 'coletor-artificial-1' 9000
+    $r = Watch-OwnedCollection -Collector $coll -App $short -TimeoutSec 30 -CheckIntervalMs 1000
+    Assert-True $short.Process.HasExited 'pré-condição: o app artificial terminou durante a coleta'
+    Assert-True $r.appExited 'término registrado'; Assert-Equal 0 $r.exitCode 'coletor terminou normalmente'
+    Assert-Equal 'Exited' (Get-OwnedProcessState $short).State 'estado'
+    Assert-Throws { Assert-WindowIdentity $shortWin } ([PocProcessExitedException]) 'encerrado' 'revalidação da janela do processo encerrado'
+  }
+  Invoke-TestCase 'coleta sem tempo para verificar a ordem Z: verificações insuficientes' {
+    Assert-StackReady
+    $coll = New-FakeCollector 'coletor-artificial-2' 100
+    $r = Watch-OwnedCollection -Collector $coll -Stack $stack -TimeoutSec 30 -CheckIntervalMs 4000
+    Assert-Equal 0 $r.zChecks 'nenhuma verificação'; Assert-Equal $false $r.zChecksSufficient 'insuficiente'
+  }
+  Invoke-TestCase 'alteração da ordem Z durante a coleta: violação registrada' {
+    Assert-StackReady
+    $coll = New-FakeCollector 'coletor-artificial-3' 6000
+    $hook = { param($k) if ($k -eq 1) { [void][PocNative]::PlaceBelow($script:stack[2].Hwnd, $script:stack[1].Hwnd); Start-Sleep -Milliseconds 200 } }
+    $r = Watch-OwnedCollection -Collector $coll -Stack $stack -TimeoutSec 30 -CheckIntervalMs 1000 -TestHook $hook
+    Assert-True ($r.zChecks -ge 3) "verificações: $($r.zChecks)"
+    Assert-True ($r.zViolations -ge 1 -and $r.zViolations -lt $r.zChecks) "violações: $($r.zViolations) de $($r.zChecks) (a 1ª verificação era válida)"
+    Assert-True ($r.firstViolation -like "*'$($stack[2].Label)' não está acima*") "motivo: $($r.firstViolation)"
+    Assert-True $r.zChecksSufficient 'verificações suficientes'
+    Set-TestOrder $stack
+  }
+  Invoke-TestCase 'identidade não confirmada durante a coleta: coletor encerrado e PocIdentityException' {
+    Assert-StackReady
+    $coll = New-FakeCollector 'coletor-artificial-4' 30000
+    $hook = { param($k) if ($k -eq 0) { Set-TestTitle $script:stack[1].Hwnd 'Z fundo (alterado)' } }
+    try {
+      Assert-Throws { Watch-OwnedCollection -Collector $coll -Stack $stack -TimeoutSec 60 -CheckIntervalMs 1000 -TestHook $hook } ([PocIdentityException]) 'título' 'identidade'
+    } finally { Set-TestTitle $stack[1].Hwnd 'Z fundo' }
+    Assert-True $coll.Process.HasExited 'coletor encerrado pelo handle próprio'
+  }
+  Invoke-TestCase 'falha de identidade ou término na ordem Z: sem novas tentativas' {
+    # Título alterado: identidade não confirmada.
+    Set-TestTitle $stack[1].Hwnd 'Z fundo (alterado)'
+    try {
+      $sw = [Diagnostics.Stopwatch]::StartNew()
+      Assert-Throws { Set-VerifiedZOrder -Stack $stack -DelayMs 2000 } ([PocIdentityException]) '' 'identidade'
+      Assert-True ($sw.Elapsed.TotalSeconds -lt 1.5) "sem espera entre tentativas ($($sw.Elapsed.TotalSeconds)s)"
+    } finally { Set-TestTitle $stack[1].Hwnd 'Z fundo' }
+    # Janela de topo fechada (o processo artificial termina): término, também sem novas tentativas.
     Assert-True (Close-OwnedWindow -Window $stack[2] -TimeoutSec 10) 'janela de topo fechada'
+    [void]$stack[2].Owner.Process.WaitForExit(5000)
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    Assert-Throws { Set-VerifiedZOrder -Stack $stack -DelayMs 2000 } ([PocIdentityException]) '' 'identidade'
+    Assert-Throws { Set-VerifiedZOrder -Stack $stack -DelayMs 2000 } ([PocProcessExitedException]) '' 'término'
     Assert-True ($sw.Elapsed.TotalSeconds -lt 1.5) "sem espera entre tentativas ($($sw.Elapsed.TotalSeconds)s)"
   }
 
   Invoke-TestCase 'nenhuma isca recebeu WM_CLOSE em todo o teste' {
-    foreach ($d in $decoys + @($similarOnly, $twoWindows, $renamed, $pidReuse)) {
+    foreach ($d in $decoys + @($similarOnly, $twoWindows, $renamed, $pidReuse, $disc)) {
       Assert-Equal 0 @(Get-CloseLog $d).Count "WM_CLOSE em '$($d.Label)'"
       Assert-True (-not $d.Process.HasExited) "'$($d.Label)' continua em execução"
     }

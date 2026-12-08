@@ -20,6 +20,16 @@
   Validade: ver PocMetrics.psm1. Valores indisponíveis ficam vazios no CSV;
   nunca são substituídos por zero.
 
+  GPU: o Get-Counter fixa as instâncias de "GPU Engine" no início. A cada
+  amostra, a lista ATUAL de instâncias é lida (PerformanceCounterCategory, sem
+  cache dentro do processo) e comparada à consulta: motor de um grupo fora da
+  consulta = métrica de GPU do grupo indisponível naquela amostra. Ao final,
+  uma lista obtida em outro processo é comparada à inicial (verificação
+  adicional).
+
+  -RunToken: identificador da coleta (32 dígitos hexadecimais) gravado no
+  status.json; o executor só aceita relatórios com o token que ele gerou.
+
   Unidades:
     cpu_*    -> % de UM núcleo lógico (`% Processor Time`; 100 = 1 núcleo).
     priv_*   -> MiB (Private Bytes / 1.048.576).
@@ -45,6 +55,7 @@ param(
   [long]$AppCreationTime = 0,
   [int]$DurationSec = 600,
   [int]$IntervalSec = 2,
+  [string]$RunToken = '',
   [Parameter(Mandatory)] [string]$OutDir
 )
 
@@ -63,6 +74,7 @@ elseif ($IntervalSec -lt 1 -or $IntervalSec -gt 60) { $paramError = "IntervalSec
 elseif ($DurationSec -lt $IntervalSec -or $DurationSec -gt 86400) { $paramError = "DurationSec inválido: $DurationSec" }
 elseif ($AppPid -lt 0) { $paramError = "AppPid inválido: $AppPid" }
 elseif ($AppPid -gt 0 -and $AppCreationTime -le 0) { $paramError = 'AppCreationTime é obrigatório quando AppPid é informado' }
+elseif ($RunToken -and $RunToken -cnotmatch '^[0-9a-f]{32}$') { $paramError = 'RunToken inválido (esperados 32 dígitos hexadecimais minúsculos)' }
 if ($paramError) { Write-Error $paramError -ErrorAction Continue; exit $EXIT.Falha }
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
@@ -86,6 +98,7 @@ $app = $null
 $dwmPid = -1
 $startedAt = Get-Date
 $maxGapSec = 0.0
+$gpuListErrors = 0
 
 try {
   # ---- identidade do processo monitorado
@@ -131,7 +144,10 @@ try {
 
   $initialGpu = $null
   $lastTree = @()
+  $prevTree = $null
+  $prevGpuNow = $null
   $prevTime = $null
+  $gpuCategory = [Diagnostics.PerformanceCounterCategory]::new($gpuObj)
 
   # Get-Counter expande os curingas uma única vez, no início. Erros não
   # terminais (amostras inválidas) são registrados em $pdhErrors; o status de
@@ -155,23 +171,33 @@ try {
         $tree = [PocNative]::ProcessTree($AppPid, $AppCreationTime, [PocNative]::SnapshotProcesses(), [ref]$uncertain)
         $lastTree = $tree
       }
+      # Lista atual dos motores de GPU, logo após a amostra ($null = indisponível).
+      $gpuNow = try { [string[]]$gpuCategory.GetInstanceNames() } catch {
+        $gpuListErrors++
+        if ($gpuListErrors -le 3) { Write-PocLog AVISO "[$Scenario] lista atual de motores de GPU indisponível: $($_.Exception.Message)" }
+        $null
+      }
       $samples = @($set.CounterSamples)
       if ($null -eq $initialGpu) {
         $initialGpu = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         foreach ($s in $samples) { if ($s.Path -like "*\$($N.gpu)") { [void]$initialGpu.Add($s.InstanceName) } }
       }
+      # A partir da 2ª amostra, a lista anterior também é verificada ($null = aquela leitura falhou).
+      $previous = @{}; if ($rows.Count -gt 0) { $previous.PreviousGpuInstances = $prevGpuNow }
       $row = ConvertTo-MetricRow -Samples $samples -Names $N -AppPid $AppPid -Tree $tree -TreeUncertain $uncertain `
-        -DwmPid $dwmPid -Timestamp $set.Timestamp.ToString('o') -Scenario $Scenario
+        -DwmPid $dwmPid -Timestamp $set.Timestamp.ToString('o') -Scenario $Scenario -GpuInstances $gpuNow -PreviousTree $prevTree @previous
+      $prevTree = $tree
+      $prevGpuNow = $gpuNow
       $rows.Add($row)
       $fields = @($header | ForEach-Object { $row.$_ })
       [IO.File]::AppendAllText($paths.csv, (ConvertTo-CsvLine $fields) + "`r`n", [Text.UTF8Encoding]::new($false))
     }
 
-  # ---- motores de GPU criados durante a coleta
-  # O conjunto de instâncias do Get-Counter foi fixado no início. Uma lista nova,
-  # obtida em outro processo (sem o cache do PDH deste), revela motores criados
-  # depois pelos grupos monitorados; nesse caso, as métricas de GPU do grupo não
-  # são confiáveis em nenhuma amostra.
+  # ---- motores de GPU criados durante a coleta (verificação adicional)
+  # A cobertura principal é verificada a cada amostra (ConvertTo-MetricRow).
+  # Aqui, uma lista obtida em outro processo (sem o cache do PDH deste) é
+  # comparada à inicial; motores novos dos grupos monitorados invalidam as
+  # métricas de GPU do grupo em todas as amostras.
   if ($null -ne $initialGpu) {
     $gpuGroups = @{ gpu3d_app = @($AppPid); gpu3d_webview = @($lastTree | Where-Object { $_ -ne $AppPid }); gpu3d_dwm = @($dwmPid) }
     $gpuGroups.gpuany_webview = $gpuGroups.gpu3d_webview; $gpuGroups.gpuany_dwm = $gpuGroups.gpu3d_dwm
@@ -219,10 +245,10 @@ $lines = @(ConvertTo-CsvLine $sumHeader) + @($summary | ForEach-Object { $s = $_
 [IO.File]::WriteAllLines($paths.summary, [string[]]$lines, [Text.UTF8Encoding]::new($false))
 
 [ordered]@{
-  scenario = $Scenario; status = $state.status; exitCode = $exitCode; identityFailure = $identityFailure
+  scenario = $Scenario; runToken = $RunToken; status = $state.status; exitCode = $exitCode; identityFailure = $identityFailure
   reasons = @($state.reasons); startedAt = $startedAt.ToString('o'); endedAt = (Get-Date).ToString('o')
   expectedSamples = $expected; collectedSamples = $rows.Count; intervalSec = $IntervalSec; maxGapSec = [math]::Round($maxGapSec, 3)
-  pdhErrorCount = @($pdhErrors).Count; app = $app; dwmPid = $dwmPid
+  pdhErrorCount = @($pdhErrors).Count; gpuListErrorCount = $gpuListErrors; app = $app; dwmPid = $dwmPid
   criteria = 'métricas obrigatórias: 100% das amostras previstas válidas; gpu3d_system informativa'
   invalidatedAfterCollection = $invalidated
 } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $paths.status -Encoding UTF8

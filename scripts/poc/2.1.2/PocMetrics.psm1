@@ -10,8 +10,20 @@
   - Um contador do PDH só é válido com Status 0 (PDH_CSTATUS_VALID_DATA) ou
     1 (PDH_CSTATUS_NEW_DATA). Qualquer outro status torna a métrica da amostra
     indisponível ($null / célula vazia no CSV). Nunca é convertido em zero.
-  - Zero válido: o contador foi lido com status válido e vale 0, ou o grupo não
-    possui instância de motor de GPU (o processo não usou a GPU).
+  - Zero válido: o contador foi lido com status válido e vale 0. Para a GPU,
+    um grupo sem instância de motor só vale 0 quando a lista ATUAL de motores
+    (obtida logo após a amostra) comprova que o grupo não possui motor fora da
+    consulta. Sem essa lista, a métrica de GPU é indisponível.
+  - Cobertura dos motores de GPU, a cada amostra: o Get-Counter fixa as
+    instâncias no início. Um motor do grupo presente na lista atual e ausente
+    da consulta (criado depois do início, inclusive se existir só durante parte
+    da coleta) torna a métrica do grupo indisponível naquela amostra. Um motor
+    da consulta com status inválido (ex.: removido) também, inclusive quando
+    pertence a um processo que estava no grupo na amostra anterior (saiu da
+    árvore durante o intervalo). Um motor fora da consulta visto na leitura
+    anterior invalida também a amostra seguinte (existiu durante parte do
+    intervalo, mesmo que já tenha sido removido). Motores criados e removidos
+    entre duas leituras da lista não são detectáveis por este método.
   - Métricas do app exigem que a árvore de processos vista pelo PDH (pelos
     contadores "ID Process"/"Creating Process ID") seja idêntica à árvore vista
     pelo sistema (Toolhelp) naquela amostra, e que cada PID tenha exatamente uma
@@ -103,6 +115,15 @@ function Get-SeriesStats([object[]]$Values) {
             PerformanceCounterSample do Get-Counter).
   $Names:   nomes (localizados) dos contadores: id, parent, cpu, priv, handles, gpu.
   $Tree:    PIDs da árvore do app segundo o sistema (Toolhelp), ou $null.
+  $GpuInstances: lista ATUAL das instâncias de "GPU Engine", lida logo após a
+            amostra ($null = indisponível: métricas de GPU dos grupos ficam
+            indisponíveis).
+  $PreviousTree: árvore da amostra anterior ($null na primeira).
+  $PreviousGpuInstances: lista de motores lida na amostra anterior. Omitida na
+            primeira amostra; informada como $null quando aquela leitura falhou
+            (cobertura do intervalo não comprovada). Um motor fora da consulta
+            visto na amostra anterior existiu durante parte deste intervalo,
+            mesmo que já tenha desaparecido.
 #>
 function ConvertTo-MetricRow {
   param(
@@ -113,8 +134,12 @@ function ConvertTo-MetricRow {
     [string]$TreeUncertain = $null,
     [int]$DwmPid = -1,
     [string]$Timestamp = '',
-    [string]$Scenario = ''
+    [string]$Scenario = '',
+    [AllowNull()] [AllowEmptyCollection()] [string[]]$GpuInstances = $null,
+    [int[]]$PreviousTree = $null,
+    [AllowNull()] [AllowEmptyCollection()] [string[]]$PreviousGpuInstances = $null
   )
+  $hasPreviousGpu = $PSBoundParameters.ContainsKey('PreviousGpuInstances')
   $notes = New-Object System.Collections.Generic.List[string]
 
   # Amostras de processo indexadas por contador e instância.
@@ -215,25 +240,75 @@ function ConvertTo-MetricRow {
   # ---- GPU: instâncias "pid_<PID>_luid_..._engtype_<TIPO>"
   $byType = @{ app = @{}; webview = @{}; dwm = @{} }
   $groupBad = @{ app = $false; webview = $false; dwm = $false }
+  $groupOf = {
+    param([int]$procId)
+    if ($AppPid -gt 0 -and $procId -eq $AppPid) { 'app' }
+    elseif ($treeSet.ContainsKey($procId)) { 'webview' }
+    elseif ($procId -eq $DwmPid) { 'dwm' }
+    else { $null }
+  }
+  $prevSet = @{}; if ($null -ne $PreviousTree) { foreach ($p in $PreviousTree) { if ($p -ne $AppPid) { $prevSet[$p] = $true } } }
+  $queried = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
   $sys3d = 0.0; $sysBad = $false
   foreach ($g in $gpu) {
     if ($g.InstanceName -notmatch '^pid_(\d+)_.*engtype_(.+)$') { continue }
     $procId = [int]$Matches[1]; $type = $Matches[2]
+    [void]$queried.Add($g.InstanceName)
     $valid = Test-PdhStatusValid $g.Status
-    $group = $null
-    if ($AppPid -gt 0 -and $procId -eq $AppPid) { $group = 'app' }
-    elseif ($treeSet.ContainsKey($procId)) { $group = 'webview' }
-    elseif ($procId -eq $DwmPid) { $group = 'dwm' }
+    $group = & $groupOf $procId
     if ($type -eq '3d') {
       if ($valid) { $sys3d += [double]$g.CookedValue }
       elseif ([uint32]$g.Status -ne $script:StatusNoInstance -or $group) { $sysBad = $true }
     }
-    if (-not $group) { continue }
+    if (-not $group) {
+      # Processo que estava no grupo na amostra anterior e saiu da árvore neste
+      # intervalo: seu motor deixou de ser lido; o uso até o término é desconhecido.
+      if (-not $valid -and $prevSet.ContainsKey($procId) -and -not $groupBad.webview) {
+        $groupBad.webview = $true; $notes.Add("GPU $($g.InstanceName) (processo que saiu da árvore): status $(Format-Status $g.Status)")
+      }
+      continue
+    }
     if (-not $valid) { $groupBad[$group] = $true; $notes.Add("GPU $($g.InstanceName): status $(Format-Status $g.Status)"); continue }
     if (-not $byType[$group].ContainsKey($type)) { $byType[$group][$type] = 0.0 }
     $byType[$group][$type] += [double]$g.CookedValue
   }
-  # Grupo sem instâncias de motor = zero válido (o processo não usou a GPU).
+  # Cobertura: todo motor dos grupos, na leitura atual e na anterior, precisa
+  # estar na consulta.
+  $listBad = $null
+  if ($null -eq $GpuInstances) { $listBad = 'lista atual de motores de GPU indisponível: cobertura não comprovada' }
+  elseif ($GpuInstances.Count -eq 0) { $listBad = 'lista atual de motores de GPU vazia: cobertura não comprovada' }
+  elseif ($hasPreviousGpu -and ($null -eq $PreviousGpuInstances -or $PreviousGpuInstances.Count -eq 0)) {
+    $listBad = 'lista de motores de GPU da amostra anterior indisponível: cobertura do intervalo não comprovada'
+  }
+  if ($listBad) {
+    foreach ($k in @($groupBad.Keys)) { $groupBad[$k] = $true }
+    $notes.Add($listBad)
+  } else {
+    $outside = @{ app = @(); webview = @(); dwm = @() }
+    $outsidePrev = @{ app = @(); webview = @(); dwm = @() }
+    foreach ($name in $GpuInstances) {
+      if ($name -notmatch '^pid_(\d+)_') { continue }
+      $group = & $groupOf ([int]$Matches[1])
+      if ($group -and -not $queried.Contains($name)) { $outside[$group] += $name }
+    }
+    foreach ($name in @($PreviousGpuInstances)) {
+      if ($null -eq $name -or $name -notmatch '^pid_(\d+)_') { continue }
+      $procId = [int]$Matches[1]
+      $group = & $groupOf $procId
+      if (-not $group -and $prevSet.ContainsKey($procId)) { $group = 'webview' }   # saiu da árvore no intervalo
+      if ($group -and -not $queried.Contains($name)) { $outsidePrev[$group] += $name }
+    }
+    foreach ($k in 'app', 'webview', 'dwm') {
+      if ($outside[$k].Count) {
+        $groupBad[$k] = $true
+        $notes.Add("GPU ${k}: $($outside[$k].Count) motor(es) fora da consulta (ex.: $($outside[$k][0]))")
+      } elseif ($outsidePrev[$k].Count) {
+        $groupBad[$k] = $true
+        $notes.Add("GPU ${k}: $($outsidePrev[$k].Count) motor(es) fora da consulta na amostra anterior (ex.: $($outsidePrev[$k][0]))")
+      }
+    }
+  }
+  # Grupo sem instâncias de motor, com a lista atual verificada = zero válido.
   $gpuOf = {
     param([string]$group)
     $t = $byType[$group]
@@ -297,6 +372,54 @@ function Get-CollectionStatus {
   [pscustomobject]@{ status = 'Sucesso'; reasons = @() }
 }
 
+<#
+  Decide o resultado de uma coleta a partir do código de saída do coletor e do
+  relatório <cenário>.status.json, aceitando o relatório somente se ele
+  pertencer à coleta atual e for coerente com o código de saída:
+    - código fora de 0..3, relatório ausente ou JSON inválido -> Falha;
+    - cenário, token da execução (RunToken), código, status, identityFailure e
+      amostras previstas precisam coincidir; Sucesso exige os arquivos de dados
+      e todas as amostras previstas coletadas -> senão Falha;
+    - código 3 sempre resulta em identityFailure (interrompe o benchmark),
+      mesmo que o relatório esteja ausente ou incoerente.
+  Nunca converte uma falha em sucesso. Retorna @{ status; identityFailure; reasons }.
+#>
+function Resolve-MeasurementReport {
+  param(
+    [Parameter(Mandatory)] [string]$StatusPath, [Parameter(Mandatory)] [string]$Scenario,
+    [Parameter(Mandatory)] [string]$RunToken, [Parameter(Mandatory)] [int]$ExitCode,
+    [Parameter(Mandatory)] [int]$ExpectedSamples, [string[]]$DataPaths = @()
+  )
+  $identity = $ExitCode -eq 3
+  $fail = { param([string]$why) [pscustomobject]@{ status = 'Falha'; identityFailure = $identity; reasons = @($why) } }
+  if ($ExitCode -notin 0, 1, 2, 3) { return & $fail "código de saída inesperado do coletor: $ExitCode" }
+  if (-not (Test-Path -LiteralPath $StatusPath -PathType Leaf)) { return & $fail "relatório da coleta ausente (coletor: código $ExitCode)" }
+  try { $st = Get-Content -LiteralPath $StatusPath -Raw -Encoding UTF8 | ConvertFrom-Json }
+  catch { return & $fail "relatório da coleta inválido (coletor: código $ExitCode): $($_.Exception.Message)" }
+  if ($null -eq $st -or $st -isnot [pscustomobject]) { return & $fail "relatório da coleta inválido (coletor: código $ExitCode)" }
+  $get = { param([string]$n) $p = $st.PSObject.Properties[$n]; if ($p) { $p.Value } else { $null } }
+  $problems = New-Object System.Collections.Generic.List[string]
+  if (-not [string]::Equals([string](& $get 'scenario'), $Scenario, [StringComparison]::Ordinal)) { $problems.Add("cenário '$(& $get 'scenario')' em vez de '$Scenario'") }
+  if (-not [string]::Equals([string](& $get 'runToken'), $RunToken, [StringComparison]::Ordinal)) { $problems.Add('o relatório não pertence a esta coleta (token diferente ou ausente)') }
+  if ("$(& $get 'exitCode')" -ne "$ExitCode") { $problems.Add("código registrado $(& $get 'exitCode') diferente do código de saída $ExitCode") }
+  $status = & $get 'status'
+  $codeOf = @{ Sucesso = 0; Incompleto = 2; Falha = 1 }
+  $reportedIdentity = (& $get 'identityFailure') -eq $true
+  if ($status -isnot [string] -or -not $codeOf.ContainsKey($status)) { $problems.Add("status desconhecido: '$status'") }
+  else {
+    $expectedCode = if ($status -eq 'Falha' -and $reportedIdentity) { 3 } else { $codeOf[$status] }
+    if ($expectedCode -ne $ExitCode) { $problems.Add("status '$status' incompatível com o código de saída $ExitCode") }
+  }
+  if ($reportedIdentity -ne $identity) { $problems.Add("identityFailure=$reportedIdentity incompatível com o código de saída $ExitCode") }
+  if ("$(& $get 'expectedSamples')" -ne "$ExpectedSamples") { $problems.Add("amostras previstas $(& $get 'expectedSamples'), esperado $ExpectedSamples") }
+  if ($status -eq 'Sucesso') {
+    if ("$(& $get 'collectedSamples')" -ne "$ExpectedSamples") { $problems.Add("Sucesso com $(& $get 'collectedSamples') de $ExpectedSamples amostras coletadas") }
+    foreach ($p in $DataPaths) { if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { $problems.Add("Sucesso sem o arquivo de dados $([IO.Path]::GetFileName($p))") } }
+  }
+  if ($problems.Count) { return & $fail ("relatório incompatível com a coleta atual (coletor: código $ExitCode): " + ($problems -join '; ')) }
+  [pscustomobject]@{ status = $status; identityFailure = $identity; reasons = @(& $get 'reasons' | Where-Object { $_ }) }
+}
+
 function Format-Invariant($Value) {
   if ($null -eq $Value) { return '' }
   if ($Value -is [double] -or $Value -is [single] -or $Value -is [decimal]) { return ([double]$Value).ToString('R', $script:Inv) }
@@ -310,4 +433,4 @@ function ConvertTo-CsvLine([object[]]$Fields) {
 
 Export-ModuleMember -Function Get-MetricDefinitions, Test-MetricRequired, Test-PdhStatusValid, Get-Median,
   Get-PercentileNearestRank, Get-SeriesStats, ConvertTo-MetricRow, Get-MetricSummary, Get-CollectionStatus,
-  Format-Invariant, ConvertTo-CsvLine
+  Resolve-MeasurementReport, Format-Invariant, ConvertTo-CsvLine
