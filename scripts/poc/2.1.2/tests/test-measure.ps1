@@ -100,6 +100,67 @@ try {
     Assert-True ((Test-Path (Join-Path $work 'neg4\encerrado.summary.csv'))) 'resumo gravado'
   }
 
+  Write-Host 'Identidade de descendentes que saem da árvore (2.1.2 final, Correção 02; processos artificiais)'
+  function Start-Sleeper([string]$Label) {
+    $o = Start-OwnedProcess -FilePath $ps -NoWindow -Label $Label -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 120')
+    $owned.Add($o); $o
+  }
+  # Este processo de teste faz o papel do app (raiz); os artificiais, de descendentes.
+  function New-Times([hashtable]$Map) { $t = [Collections.Generic.Dictionary[int, long]]::new(); $t[$PID] = 0; foreach ($k in $Map.Keys) { $t[[int]$k] = [long]$Map[$k] }; , $t }
+  Invoke-TestCase 'handle aberto ao entrar na árvore: descendente ativo fora da árvore e descendente encerrado no intervalo -> identidade confirmada' {
+    $a = Start-Sleeper 'desc-ativo'; $b = Start-Sleeper 'desc-encerrado'
+    $reg = @{}
+    try {
+      Update-TreeHandle $reg (New-Times @{ $a.Pid = $a.CreationTime; $b.Pid = $b.CreationTime }) $PID
+      Assert-True ($reg[$a.Pid] -isnot [string] -and $reg[$b.Pid] -isnot [string]) "handles abertos: $($reg[$a.Pid]) / $($reg[$b.Pid])"
+      Assert-True (-not $reg.ContainsKey($PID)) 'raiz não recebe handle (o coletor já mantém o do app)'
+      $start = [DateTime]::UtcNow.ToFileTimeUtc()
+      Start-Sleep -Milliseconds 50
+      $b.Process.Kill(); [void]$b.Process.WaitForExit(5000)
+      $d = Get-DepartedIdentity -Registry $reg -PreviousTree @($PID, $a.Pid, $b.Pid) -Tree @($PID) -AppPid $PID -IntervalStartFileTime $start
+      Assert-Equal $true $d[$a.Pid] "ativo, fora da árvore: $($d[$a.Pid])"
+      Assert-Equal $true $d[$b.Pid] "encerrado durante o intervalo: $($d[$b.Pid])"
+      # Correspondência temporal: término anterior ao início do intervalo não é aceito.
+      $late = [DateTime]::UtcNow.AddSeconds(5).ToFileTimeUtc()
+      $d2 = Get-DepartedIdentity -Registry $reg -PreviousTree @($PID, $b.Pid) -Tree @($PID) -AppPid $PID -IntervalStartFileTime $late
+      Assert-True ($d2[$b.Pid] -is [string] -and $d2[$b.Pid] -like '*antes do início do intervalo*') "término fora do intervalo: $($d2[$b.Pid])"
+      # Quem continua na árvore não é avaliado.
+      Assert-Equal 0 (Get-DepartedIdentity -Registry $reg -PreviousTree @($PID, $a.Pid) -Tree @($PID, $a.Pid) -AppPid $PID -IntervalStartFileTime $start).Count 'nenhuma saída'
+    } finally { Close-TreeHandle $reg }
+  }
+  Invoke-TestCase 'PID reutilizado (criação diferente da validada pela árvore, ou registro alterado) -> associação não comprovada' {
+    $c = Start-Sleeper 'desc-reuso'; $e = Start-Sleeper 'desc-alterado'
+    $reg = @{}
+    try {
+      # A árvore validou outro processo com o mesmo PID (criação diferente): simula reutilização antes da abertura do handle.
+      Update-TreeHandle $reg (New-Times @{ $c.Pid = $c.CreationTime + 1; $e.Pid = $e.CreationTime }) $PID
+      Assert-True ($reg[$c.Pid] -is [string] -and $reg[$c.Pid] -like '*reutilizado*') "registro: $($reg[$c.Pid])"
+      $reg[$e.Pid].CreationTime = $e.CreationTime + 1
+      $d = Get-DepartedIdentity -Registry $reg -PreviousTree @($PID, $c.Pid, $e.Pid) -Tree @($PID) -AppPid $PID -IntervalStartFileTime 0
+      Assert-True ($d[$c.Pid] -like '*reutilizado*') "reutilizado: $($d[$c.Pid])"
+      Assert-True ($d[$e.Pid] -is [string] -and $d[$e.Pid] -like '*horário de criação*') "alterado: $($d[$e.Pid])"
+    } finally { Close-TreeHandle $reg }
+  }
+  Invoke-TestCase 'evidência de identidade indisponível (sem handle ou criação não lida) -> associação não comprovada' {
+    $f = Start-Sleeper 'desc-sem-handle'
+    $reg = @{}
+    try {
+      $d = Get-DepartedIdentity -Registry $reg -PreviousTree @($PID, $f.Pid) -Tree @($PID) -AppPid $PID -IntervalStartFileTime 0
+      Assert-True ($d[$f.Pid] -like '*evidência de identidade indisponível*') "sem registro: $($d[$f.Pid])"
+      Update-TreeHandle $reg (New-Times @{ $f.Pid = [long]::MaxValue }) $PID
+      $d = Get-DepartedIdentity -Registry $reg -PreviousTree @($PID, $f.Pid) -Tree @($PID) -AppPid $PID -IntervalStartFileTime 0
+      Assert-True ($d[$f.Pid] -like '*não lido*') "criação não lida: $($d[$f.Pid])"
+    } finally { Close-TreeHandle $reg }
+  }
+  Invoke-TestCase 'handles dos descendentes liberados ao final' {
+    $g = Start-Sleeper 'desc-liberado'
+    $reg = @{}
+    Update-TreeHandle $reg (New-Times @{ $g.Pid = $g.CreationTime }) $PID
+    $h = $reg[$g.Pid].Handle
+    Close-TreeHandle $reg
+    Assert-True $h.IsClosed 'handle fechado'; Assert-Equal 0 $reg.Count 'registro vazio'
+  }
+
   Write-Host 'GPU (Correção 03), com contadores reais'
   Invoke-TestCase 'motor de GPU de processo da árvore presente só durante parte da coleta -> amostras indisponíveis, Incompleto (2)' {
     # App artificial cujo filho (já existente no início da coleta) abre uma janela
@@ -135,6 +196,39 @@ try {
     Assert-True (@($rows | Where-Object { $_.gpu3d_webview -eq '' -and $_.notes -like '*GPU webview*na amostra anterior*' }).Count -ge 1) 'amostra do término do filho também indisponível'
     $sum = @(Import-Csv -LiteralPath (Join-Path $dir 'gpu.summary.csv') -Encoding UTF8) | Where-Object metric -eq 'gpu3d_webview'
     Assert-True ((D $sum.coverage) -lt 1) "cobertura de gpu3d_webview < 100% ($($sum.coverage))"
+  }
+  Invoke-TestCase 'descendente com motor de GPU na consulta encerra durante a coleta -> leitura contabilizada com identidade confirmada ou GPU indisponível; nunca descartada' {
+    # Filho que cria motores de GPU ANTES da coleta (entram na consulta) e termina durante ela.
+    $g = Start-OwnedProcess -FilePath $ps -NoWindow -Label 'gpu-saida' -ArgumentList @(
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $fake, '-Title', 'app artificial gpu-saida', '-LifetimeSec', '120',
+      '-GpuChildAfterSec', '1', '-GpuChildLifetimeSec', '20')
+    $owned.Add($g)
+    [void](Find-OwnedWindow -Owner $g -Title 'app artificial gpu-saida' -TimeoutSec 30)
+    $cat = [Diagnostics.PerformanceCounterCategory]::new('GPU Engine')
+    $child = $null; $deadline = [DateTime]::UtcNow.AddSeconds(12)
+    while ($null -eq $child -and [DateTime]::UtcNow -lt $deadline) {
+      $desc = @(Get-ProcessTreePids $g | Where-Object { $_ -ne $g.Pid })
+      $hit = @($cat.GetInstanceNames() | Where-Object { $_ -match '^pid_(\d+)_' -and $desc -contains [int]$Matches[1] } | ForEach-Object { [void]($_ -match '^pid_(\d+)_'); [int]$Matches[1] } | Select-Object -Unique)
+      if ($hit.Count -eq 1) { $child = $hit[0] } else { Start-Sleep -Milliseconds 300 }
+    }
+    if ($null -eq $child) { throw 'INCONCLUSIVO: o filho não criou motores de GPU antes da coleta' }
+    $dir = Join-Path $work 'gpu-saida'
+    $m = Start-OwnedProcess -FilePath $ps -NoWindow -Label 'measure-gpu-saida' -ArgumentList @(
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $measure, '-Scenario', 'gpusaida', '-OutDir', $dir,
+      '-AppPid', $g.Pid, '-AppCreationTime', $g.CreationTime, '-DurationSec', '24', '-IntervalSec', '2')
+    $owned.Add($m)
+    if (-not $m.Process.WaitForExit(90000)) { throw 'coletor não terminou em 90 s' }
+    $rows = @(Import-Csv -LiteralPath (Join-Path $dir 'gpusaida.csv') -Encoding UTF8)
+    $st = Get-Content -LiteralPath (Join-Path $dir 'gpusaida.status.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $withChild = @(for ($i = 0; $i -lt $rows.Count; $i++) { if ($rows[$i].tree_pids -split ' ' -contains [string]$child) { $i } })
+    $exited = [PocNative]::TryGetCreationTimeByPid($child) -lt 0
+    if (-not $withChild.Count -or -not $exited -or $withChild[-1] -ge $rows.Count - 1) {
+      throw "INCONCLUSIVO: saída do filho $child durante a coleta não observada (amostras com o filho: $($withChild -join ','); encerrado: $exited; amostras: $($rows.Count))"
+    }
+    $after = $rows[$withChild[-1] + 1]
+    Write-Host ("    amostra seguinte à saída do filho {0}: gpu3d_webview='{1}'; notas: {2}" -f $child, $after.gpu3d_webview, $after.notes)
+    Assert-True ($st.exitCode -in 0, 2) "código do coletor $($st.exitCode) (motivos: $($st.reasons -join ' | '))"
+    Assert-True ($after.gpu3d_webview -eq '' -or $after.notes -like "*pid_${child}_*identidade confirmada*") 'leitura do filho que saiu: contabilizada com identidade confirmada ou métrica indisponível'
   }
 } finally {
   foreach ($o in $owned) { if (-not $o.Process.HasExited) { $o.Process.Kill(); [void]$o.Process.WaitForExit(5000) } }

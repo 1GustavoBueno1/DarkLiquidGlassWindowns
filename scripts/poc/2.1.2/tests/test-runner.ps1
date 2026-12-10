@@ -123,6 +123,18 @@ Invoke-TestCase 'JSON incompatível com o código de saída, inválido ou de out
     Assert-Equal 1 $r.code "código ($mode)"; Assert-Equal 'Falha' $r.status.scenarios[0].status "status ($mode)"
   }
 }
+Invoke-TestCase 'Sucesso declarado com CSV incompatível (registro faltando; só cabeçalho) -> executor 1, Falha, dados preservados (2.1.2 final, Correção 01)' {
+  foreach ($case in @(@{ mode = 'success-short-csv'; like = '*CSV com 1 registro(s), relatório declara 2*' },
+                      @{ mode = 'success-header-only'; like = '*CSV com 0 registro(s), relatório declara 2*' })) {
+    $r = Invoke-FakeRunner $case.mode (Join-Path $work "f-$($case.mode)")
+    Assert-Equal 1 $r.code "código ($($case.mode); antes da correção: 0)"
+    Assert-Equal 'Falha' $r.status.scenarios[0].status "status ($($case.mode))"
+    Assert-True (($r.status.scenarios[0].reasons -join ' ') -like $case.like) "motivo ($($case.mode)): $($r.status.scenarios[0].reasons -join ' | ')"
+    Assert-True ((Test-Path (Join-Path $r.dir 'A.csv')) -and (Test-Path (Join-Path $r.dir 'A.summary.csv'))) "dados parciais preservados ($($case.mode))"
+    $sum = @(Import-Csv (Join-Path $r.dir 'summary.csv') -Encoding UTF8)
+    Assert-True ($sum.Count -ge 1 -and @($sum | Where-Object { $_.scenario_status -ne 'Falha' }).Count -eq 0) "resumo consolidado marcado como Falha ($($case.mode))"
+  }
+}
 Invoke-TestCase 'coleta Incompleta propagada -> 2 (nunca Sucesso)' {
   $r = Invoke-FakeRunner 'incompleto' (Join-Path $work 'f-incompleto')
   Assert-Equal 2 $r.code 'código'; Assert-Equal 'Incompleto' $r.status.scenarios[0].status 'status'
@@ -150,6 +162,162 @@ Invoke-TestCase 'resultado anterior preservado quando uma execução posterior f
   Assert-Equal 1 $code 'segunda execução falhou'
   Assert-Equal 2 @(Get-ChildItem $out -Directory).Count 'dois diretórios'
   Assert-Equal $hash (Get-FileHash $csv).Hash 'primeiro resultado intacto'
+}
+
+Write-Host 'PIDs da árvore (2.1.2, quarta rodada, Correção 01; app real + coletor artificial)'
+Invoke-TestCase 'reprodução integrada do Codex: Sucesso declarado com tree_pids repetindo um PID -> executor 1, Falha (antes: 0)' {
+  $r = Invoke-FakeRunner 'success-dup-pids' (Join-Path $work 'f-pid-duplicado') 'B'
+  Assert-Equal 1 $r.code 'código'
+  Assert-Equal 'Falha' $r.status.scenarios[0].status 'status'
+  Assert-True (($r.status.scenarios[0].reasons -join ' ') -like '*tree_pids com PID duplicado: 4194300*') "motivo: $($r.status.scenarios[0].reasons -join ' | ')"
+  Assert-True ((Test-Path (Join-Path $r.dir 'B.csv')) -and (Test-Path (Join-Path $r.dir 'B.summary.csv'))) 'dados originais preservados'
+  Assert-Equal 0 @(Get-Process -Name 'liquid-glass-windows' -ErrorAction SilentlyContinue).Count 'app de teste encerrado pelo executor'
+}
+
+# Segunda cópia: o MESMO executor (bytes idênticos), com os ganchos de teste de
+# fake-native-hooks.ps1 inseridos numa cópia de PocNative.psm1 (falhas de
+# encerramento injetadas; handle sem SYNCHRONIZE). O módulo real não muda.
+$hooked = Join-Path $work 'executor-com-ganchos'
+New-Item -ItemType Directory $hooked | Out-Null
+foreach ($f in 'run-baseline.ps1', 'PocMetrics.psm1', 'backdrop.ps1') { Copy-Item (Join-Path $PSScriptRoot "..\$f") $hooked }
+Copy-Item (Join-Path $PSScriptRoot 'fake-measure.ps1') (Join-Path $hooked 'measure.ps1')
+$nat = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\PocNative.psm1'), [Text.Encoding]::UTF8)
+foreach ($fn in 'Start-OwnedProcess', 'Stop-OwnedProcess') {
+  Assert-Equal 1 ([regex]::Matches($nat, "(?m)^function $fn \{")).Count "definição única de $fn"
+  $nat = [regex]::Replace($nat, "(?m)^function $fn \{", "function ${fn}Original {")
+}
+$at = $nat.LastIndexOf('Export-ModuleMember')
+$nat = $nat.Substring(0, $at) + [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fake-native-hooks.ps1'), [Text.Encoding]::UTF8) + "`r`n" + $nat.Substring($at)
+[IO.File]::WriteAllText((Join-Path $hooked 'PocNative.psm1'), $nat, [Text.UTF8Encoding]::new($true))
+Assert-True ((Get-FileHash (Join-Path $hooked 'run-baseline.ps1')).Hash -eq (Get-FileHash $runner).Hash) 'cópia idêntica do executor (ganchos)'
+
+function Invoke-HookedRunner([string]$Out, [hashtable]$Env, [string]$Scenarios = 'B') {
+  $ErrorActionPreference = 'Continue'
+  foreach ($k in $Env.Keys) { Set-Item "Env:\$k" $Env[$k] }
+  # Saída do executor em ARQUIVOS e espera pelo processo do executor: nestes
+  # testes o app pode ficar em execução de propósito (falhas injetadas) e ele
+  # herda os handles de saída do executor; com um pipe (& ... | Out-File), a
+  # leitura só terminaria quando o app saísse e o teste ficaria bloqueado.
+  $tag = [guid]::NewGuid().ToString('N').Substring(0, 8)
+  $stdout = Join-Path $work "hooked-$tag.out.txt"; $stderr = Join-Path $work "hooked-$tag.err.txt"
+  $argLine = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -OutDir "{1}" -Exe "{2}" -Scenarios {3} -DurationSec 4 -WarmupSec 0' -f (Join-Path $hooked 'run-baseline.ps1'), $Out, $exe, $Scenarios
+  try {
+    $p = Start-Process -FilePath $ps -ArgumentList $argLine -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -PassThru
+    [void]$p.Handle   # mantém o handle do processo para ler ExitCode depois do término
+    if (-not $p.WaitForExit(300000)) { throw "executor com ganchos não terminou em 300 s (PID $($p.Id))" }
+    $code = $p.ExitCode
+    Get-Content -LiteralPath $stdout, $stderr -ErrorAction SilentlyContinue | Out-File -Append (Join-Path $work 'runner-output.txt')
+  } finally { foreach ($k in $Env.Keys) { Remove-Item "Env:\$k" -ErrorAction SilentlyContinue } }
+  $dir = @(Get-ChildItem $Out -Directory -ErrorAction SilentlyContinue)
+  $d = if ($dir.Count -eq 1) { $dir[0].FullName } else { $null }
+  $st = if ($d -and (Test-Path (Join-Path $d 'run-status.json'))) { Get-Content (Join-Path $d 'run-status.json') -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
+  [pscustomobject]@{ code = $code; status = $st; dir = $d }
+}
+<#
+  Apps deixados em execução pela execução de teste (falhas injetadas). Só são
+  encerrados processos cujo PID E horário de criação constam do run.log dessa
+  execução ("[<cenário>-app] iniciado: PID n, criação t") e cuja imagem é o
+  executável de teste; o handle aberto na verificação impede a reutilização do
+  PID até o encerramento. Devolve quantos foram encerrados.
+#>
+function Stop-RunnerLeftover([string]$Dir) {
+  $n = 0
+  $log = if ($Dir) { Join-Path $Dir 'run.log' } else { $null }
+  if (-not $log -or -not (Test-Path $log)) { return 0 }
+  foreach ($m in [regex]::Matches((Get-Content $log -Raw -Encoding UTF8), '\[[^\]]+-app\] iniciado: PID (\d+), criação (\S+)')) {
+    $procId = [int]$m.Groups[1].Value
+    $h = try { [PocNative]::OpenForQuery($procId) } catch { $null }
+    if ($null -eq $h) { continue }
+    try {
+      if ([DateTime]::FromFileTimeUtc([PocNative]::GetCreationTime($h)).ToString('o') -ne $m.Groups[2].Value) { continue }
+      if (-not [string]::Equals([PocNative]::GetImagePath($h), $exe, [StringComparison]::OrdinalIgnoreCase)) { continue }
+      if (-not [PocNative]::IsRunning($h)) { continue }
+      $p = [Diagnostics.Process]::GetProcessById($procId)
+      [void]$p.CloseMainWindow()
+      if (-not $p.WaitForExit(10000)) { $p.Kill(); [void]$p.WaitForExit(5000) }
+      $n++
+    } finally { $h.Dispose() }
+  }
+  Start-Sleep -Seconds 2   # descendentes (WebView2) terminam depois do app
+  $n
+}
+function Get-FinalEntry($Run, [string]$Label) { @($Run.status.finalCleanup | Where-Object { $_.label -eq $Label }) }
+# Evidências da coleta preservadas e status da COLETA distinto do status da execução.
+function Assert-EvidencePreserved($Run, [string]$CollectionStatus) {
+  foreach ($f in 'B.csv', 'B.summary.csv', 'B.status.json', 'summary.csv', 'run.log') { Assert-True (Test-Path (Join-Path $Run.dir $f)) "evidência preservada: $f" }
+  Assert-Equal $CollectionStatus $Run.status.scenarios[0].status 'status da coleta B'
+}
+
+Write-Host 'Limpeza final dos processos próprios (2.1.2, quarta rodada, Correção 02; app real + coletor artificial + falhas injetadas)'
+Invoke-TestCase 'limpeza bem-sucedida, processos próprios já encerrados -> 0, limpeza final registrada sem falhas' {
+  $r = Invoke-HookedRunner (Join-Path $work 'g-limpeza-ok') @{ POC212_FAKE_MEASURE_MODE = 'valid' }
+  try {
+    Assert-Equal 0 $r.code 'código'; Assert-Equal 'Sucesso' $r.status.executionStatus 'status da execução'
+    Assert-EvidencePreserved $r 'Sucesso'
+    foreach ($label in 'B-app', 'measure-B') {
+      $e = @(Get-FinalEntry $r $label)
+      Assert-Equal 1 $e.Count "registro de $label na limpeza final"
+      Assert-Equal 'já encerrado' $e[0].result "$label já encerrado"; Assert-Equal 'B' $e[0].scenario "cenário de $label"
+    }
+  } finally { Assert-Equal 0 (Stop-RunnerLeftover $r.dir) 'nenhum app remanescente' }
+}
+Invoke-TestCase 'processo próprio ainda ativo, encerrado e confirmado pela limpeza final -> 0, registrado' {
+  $r = Invoke-HookedRunner (Join-Path $work 'g-limpeza-final-ok') @{ POC212_FAKE_MEASURE_MODE = 'valid'; POC212_FAKE_STOP_MODE = 'final-ok' }
+  try {
+    Assert-Equal 0 $r.code 'código'
+    Assert-Equal 'encerrado na limpeza final' @(Get-FinalEntry $r 'B-app')[0].result 'resultado'
+  } finally { Assert-Equal 0 (Stop-RunnerLeftover $r.dir) 'nenhum app remanescente' }
+}
+Invoke-TestCase 'reprodução 1 do Codex: coleta válida seguida de falha de identidade na limpeza final -> 3 (antes: 0, Sucesso)' {
+  $r = Invoke-HookedRunner (Join-Path $work 'g-identidade') @{ POC212_FAKE_MEASURE_MODE = 'valid'; POC212_FAKE_STOP_MODE = 'final-identity' }
+  try {
+    Assert-Equal 3 $r.code 'código'
+    Assert-Equal 'Falha de identidade' $r.status.executionStatus 'status da execução'
+    Assert-EvidencePreserved $r 'Sucesso'
+    $e = @(Get-FinalEntry $r 'B-app')
+    Assert-True ($e.Count -eq 1 -and $e[0].result -eq 'falha de identidade' -and $e[0].reason -like '*identidade injetada*') "registro: $($e | ConvertTo-Json -Compress)"
+    Assert-Equal 'B' $e[0].scenario 'cenário associado'
+    Assert-True ($e[0].pid -gt 0 -and $e[0].creationTime -gt 0) 'processo identificado (PID e horário de criação)'
+  } finally { Assert-Equal 1 (Stop-RunnerLeftover $r.dir) 'o app ficou em execução (nenhuma ação sobre identidade incerta) e foi encerrado pelo teste' }
+}
+Invoke-TestCase 'reprodução 2 do Codex: coleta válida seguida de falha de encerramento injetada -> 1 (antes: 0, Sucesso)' {
+  $r = Invoke-HookedRunner (Join-Path $work 'g-encerramento') @{ POC212_FAKE_MEASURE_MODE = 'valid'; POC212_FAKE_STOP_MODE = 'final-fail' }
+  try {
+    Assert-Equal 1 $r.code 'código'; Assert-Equal 'Falha' $r.status.executionStatus 'status da execução'
+    Assert-EvidencePreserved $r 'Sucesso'
+    $e = @(Get-FinalEntry $r 'B-app')
+    Assert-True ($e.Count -eq 1 -and $e[0].result -eq 'falha' -and $e[0].reason -like '*encerramento injetada*') "registro: $($e | ConvertTo-Json -Compress)"
+  } finally { Assert-Equal 1 (Stop-RunnerLeftover $r.dir) 'app remanescente encerrado pelo teste' }
+}
+Invoke-TestCase 'processo próprio remanescente (encerramento sem efeito, sem exceção) -> 1, não declarado como encerrado' {
+  $r = Invoke-HookedRunner (Join-Path $work 'g-remanescente') @{ POC212_FAKE_MEASURE_MODE = 'valid'; POC212_FAKE_STOP_MODE = 'final-noop' }
+  try {
+    Assert-Equal 1 $r.code 'código'
+    $e = @(Get-FinalEntry $r 'B-app')
+    Assert-True ($e.Count -eq 1 -and $e[0].result -eq 'falha' -and $e[0].reason -like '*continua em execução após a limpeza final*') "registro: $($e | ConvertTo-Json -Compress)"
+  } finally { Assert-Equal 1 (Stop-RunnerLeftover $r.dir) 'app remanescente encerrado pelo teste' }
+}
+Invoke-TestCase 'falha geral da coleta seguida de falha de identidade na limpeza final -> 3 (identidade tem prioridade)' {
+  $r = Invoke-HookedRunner (Join-Path $work 'g-falha-identidade') @{ POC212_FAKE_MEASURE_MODE = 'missing'; POC212_FAKE_STOP_MODE = 'final-identity' }
+  try {
+    Assert-Equal 3 $r.code 'código'
+    Assert-Equal 'Falha' $r.status.scenarios[0].status 'status da coleta'
+    Assert-True (Test-Path (Join-Path $r.dir 'B.csv')) 'dados parciais preservados'
+    Assert-Equal 'falha de identidade' @(Get-FinalEntry $r 'B-app')[0].result 'resultado'
+  } finally { Assert-Equal 1 (Stop-RunnerLeftover $r.dir) 'app remanescente encerrado pelo teste' }
+}
+
+Write-Host 'WAIT_FAILED no executor (2.1.2, quarta rodada, Correção 03; app real + handle sem SYNCHRONIZE injetado)'
+Invoke-TestCase 'estado não consultável (WAIT_FAILED) -> falha de identidade, executor 3, app não encerrado (antes: 1)' {
+  $r = Invoke-HookedRunner (Join-Path $work 'g-wait-failed') @{ POC212_FAKE_MEASURE_MODE = 'valid'; POC212_FAKE_NATIVE_MODE = 'limited-handle' } 'B,C'
+  try {
+    Assert-Equal 3 $r.code 'código'
+    Assert-Equal 'Falha' $r.status.scenarios[0].status 'status de B'
+    Assert-True (($r.status.scenarios[0].reasons -join ' ') -like '*identidade*WAIT_FAILED*') "motivo: $($r.status.scenarios[0].reasons -join ' | ')"
+    Assert-True ($null -ne $r.status.aborted) 'benchmark interrompido'
+    Assert-Equal 'Não executado' $r.status.scenarios[1].status 'status de C'
+    Assert-Equal 'falha de identidade' @(Get-FinalEntry $r 'B-app')[0].result 'limpeza final: nenhuma ação sobre identidade incerta'
+  } finally { Assert-Equal 1 (Stop-RunnerLeftover $r.dir) 'o app não foi encerrado pelo executor e foi encerrado pelo teste' }
 }
 
 Write-Host 'Verificações da ordem Z durante a coleta (Correção 05; app real + coletor artificial)'

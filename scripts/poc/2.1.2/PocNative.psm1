@@ -9,7 +9,9 @@
     Start-OwnedProcess. O objeto Process mantém aberto o handle devolvido por
     CreateProcess; enquanto um handle estiver aberto, o Windows não reutiliza o
     PID. A identidade registrada é PID + horário de criação + caminho da imagem,
-    e o PID registrado precisa ser o PID do próprio handle (GetProcessId).
+    e o PID registrado precisa ser o PID do próprio handle (GetProcessId). A
+    imagem lida do handle na criação é guardada fora do registro (o registro é
+    adulterável) e confere a identidade também depois do término do processo.
 
   - Janelas: o título é apenas critério auxiliar. Uma janela só é aceita quando
     pertence (GetWindowThreadProcessId) ao processo registrado, é de nível
@@ -114,7 +116,7 @@ public static class PocNative {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool Process32NextW(SafeFileHandle h, ref PROCESSENTRY32W e);
 
   const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, SYNCHRONIZE = 0x00100000;
-  const uint WAIT_TIMEOUT = 0x102, GA_ROOT = 2, GW_HWNDPREV = 3;
+  const uint WAIT_OBJECT_0 = 0, WAIT_TIMEOUT = 0x102, WAIT_FAILED = 0xFFFFFFFF, GA_ROOT = 2, GW_HWNDPREV = 3;
   const int GWL_EXSTYLE = -20, WS_EX_TOPMOST = 0x8, DWMWA_CLOAKED = 14;
   public const uint WM_CLOSE = 0x10;
   const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
@@ -141,8 +143,33 @@ public static class PocNative {
     return c;
   }
 
-  // Verdadeiro enquanto o processo do handle não tiver terminado.
-  public static bool IsRunning(SafeHandle h) { return WaitForSingleObject(h, 0) == WAIT_TIMEOUT; }
+  // Horário de término (FILETIME UTC) lido do próprio handle. Só tem significado
+  // depois que o processo terminou (IsRunning = falso); quem chama verifica antes.
+  public static long GetExitTime(SafeHandle h) {
+    long c, e, k, u;
+    if (!GetProcessTimes(h, out c, out e, out k, out u)) throw new Win32Exception(Marshal.GetLastWin32Error(), "GetProcessTimes falhou");
+    return e;
+  }
+
+  // Verdadeiro enquanto o processo do handle não tiver terminado; falso quando
+  // terminou. Uma consulta que falha NUNCA é tratada como término: lança exceção
+  // (ex.: handle sem SYNCHRONIZE, handle inválido). Handle fechado: o próprio
+  // marshalling do SafeHandle lança ObjectDisposedException.
+  public static bool IsRunning(SafeHandle h) {
+    uint r = WaitForSingleObject(h, 0);
+    int err = r == WAIT_FAILED ? Marshal.GetLastWin32Error() : 0;   // lido imediatamente
+    return InterpretWait(r, err);
+  }
+
+  // Interpretação do resultado de WaitForSingleObject(processo, 0). Pública para
+  // os testes simularem resultados que um handle de processo real não produz.
+  public static bool InterpretWait(uint result, int lastError) {
+    if (result == WAIT_TIMEOUT) return true;      // objeto não sinalizado: em execução
+    if (result == WAIT_OBJECT_0) return false;    // sinalizado: o processo terminou
+    if (result == WAIT_FAILED)
+      throw new Win32Exception(lastError, "WaitForSingleObject falhou (WAIT_FAILED, erro " + lastError + "): " + new Win32Exception(lastError).Message);
+    throw new InvalidOperationException(string.Format("WaitForSingleObject devolveu um resultado inesperado: 0x{0:X}", result));
+  }
 
   // PID do processo representado pelo handle (vale também depois do término,
   // enquanto o handle estiver aberto). 0 = consulta falhou.
@@ -183,6 +210,14 @@ public static class PocNative {
   // cujo "PID do pai" aponta para um PID reutilizado. Se o horário de criação de
   // um candidato não puder ser lido, ele entra na árvore e "uncertain" recebe o PID.
   public static int[] ProcessTree(int rootPid, long rootCreation, PocProcessEntry[] snapshot, out string uncertain) {
+    var pids = new List<int>(ProcessTreeTimes(rootPid, rootCreation, snapshot, out uncertain).Keys); pids.Sort();
+    return pids.ToArray();
+  }
+
+  // Mesma árvore, com o horário de criação lido para cada PID (long.MaxValue =
+  // não lido, PID também listado em "uncertain"). Permite vincular depois um
+  // handle ao MESMO processo que a árvore validou.
+  public static Dictionary<int, long> ProcessTreeTimes(int rootPid, long rootCreation, PocProcessEntry[] snapshot, out string uncertain) {
     uncertain = null;
     var created = new Dictionary<int, long>(); created[rootPid] = rootCreation;
     bool added;
@@ -195,8 +230,7 @@ public static class PocNative {
         if (c >= created[p.ParentPid]) { created[p.Pid] = c; added = true; }
       }
     } while (added);
-    var pids = new List<int>(created.Keys); pids.Sort();
-    return pids.ToArray();
+    return created;
   }
 
   // ---------------------------------------------------------------- janelas
@@ -285,6 +319,15 @@ public static class PocNative {
 
 $script:LogPath = $null
 
+# Imagem de cada processo iniciado por Start-OwnedProcess, lida do handle
+# devolvido por CreateProcess no momento da criação. A chave vem do próprio
+# handle (PID + horário de criação, que identificam um processo de forma única),
+# nunca dos campos do registro, que são adulteráveis. Necessária porque, depois
+# do término, QueryFullProcessImageName falha no handle (ERROR_GEN_FAILURE, 31;
+# verificado no Windows 10 19045), enquanto GetProcessId e GetProcessTimes
+# continuam respondendo.
+$script:OwnedImage = @{}
+
 function Set-PocLog([string]$Path) { $script:LogPath = $Path }
 
 function Write-PocLog {
@@ -345,6 +388,7 @@ function Start-OwnedProcess {
     # Não deveria acontecer: é o processo que acabamos de criar.
     throw [PocIdentityException]::new("[$Label] imagem inesperada: '$($rec.ImagePath)' (esperado '$path')")
   }
+  $script:OwnedImage["$($rec.Pid)/$($rec.CreationTime)"] = $rec.ImagePath
   Write-PocLog INFO "[$Label] iniciado: PID $($rec.Pid), criação $([DateTime]::FromFileTimeUtc($rec.CreationTime).ToString('o'))"
   $rec
 }
@@ -357,11 +401,22 @@ function New-IdentityState([string]$State, [string]$Reason) { [pscustomobject]@{
     Exited      identidade confirmada pelo handle, mas o processo terminou;
     Unconfirmed identidade não confirmada (registro ausente/adulterado, PID do
                 registro diferente do PID do handle, horário de criação ou
-                imagem diferentes, consulta impossível).
-  O PID registrado é vinculado ao handle por GetProcessId: um registro que
-  mantém o handle original mas aponta para outro PID (ou para 0) é recusado.
-  A verificação de término vem DEPOIS das de identidade: "Exited" só é
-  informado para o processo cujo handle corresponde ao registro.
+                imagem diferentes, evidência indisponível, consulta impossível).
+  Prioridade: TODA a identidade é verificada antes do estado de execução, para
+  que uma falha de identidade nunca seja relatada como encerramento:
+    1. PID do registro = PID do handle (GetProcessId);
+    2. horário de criação do registro = do handle (GetProcessTimes);
+    3. imagem do registro = imagem lida do mesmo handle na criação
+       ($script:OwnedImage, chave obtida do handle); sem essa evidência, a
+       identidade não é confirmada;
+    4. só então: processo encerrado -> Exited; em execução, a imagem atual lida
+       do handle também precisa coincidir -> Running.
+  Depois do término, a imagem não pode ser relida (QueryFullProcessImageName
+  falha); a confirmação usa a imagem registrada na criação, vinculada ao mesmo
+  handle, que impede a reutilização do PID enquanto estiver aberto.
+  O estado de execução vem de WaitForSingleObject (IsRunning): WAIT_OBJECT_0 =
+  encerrado, WAIT_TIMEOUT = em execução; WAIT_FAILED ou resultado inesperado
+  lançam exceção e resultam em Unconfirmed (nunca em Exited).
 #>
 function Get-OwnedProcessState($Owner) {
   if ($null -eq $Owner -or $null -eq $Owner.Process) { return New-IdentityState Unconfirmed 'registro de processo ausente' }
@@ -374,14 +429,19 @@ function Get-OwnedProcessState($Owner) {
     $handlePid = [PocNative]::GetPid($h)
     if ($handlePid -le 0) { return New-IdentityState Unconfirmed "GetProcessId falhou para o handle do PID $recordedPid" }
     if ($handlePid -ne $recordedPid) { return New-IdentityState Unconfirmed "PID registrado $recordedPid não corresponde ao PID $handlePid do handle" }
-    if ([PocNative]::GetCreationTime($h) -ne $Owner.CreationTime) { return New-IdentityState Unconfirmed "horário de criação do PID $recordedPid diferente do registrado" }
+    $creation = [PocNative]::GetCreationTime($h)
+    if ($creation -ne $Owner.CreationTime) { return New-IdentityState Unconfirmed "horário de criação do PID $recordedPid diferente do registrado" }
+    $trustedImage = $script:OwnedImage["$handlePid/$creation"]
+    if ($null -eq $trustedImage) { return New-IdentityState Unconfirmed "evidência de identidade indisponível: o PID $recordedPid não foi iniciado por Start-OwnedProcess nesta sessão" }
+    if (-not [string]::Equals([string]$Owner.ImagePath, $trustedImage, [StringComparison]::Ordinal)) { return New-IdentityState Unconfirmed "imagem do PID $recordedPid diferente da registrada" }
     if (-not [PocNative]::IsRunning($h)) {
       $code = try { $Owner.Process.ExitCode } catch { '?' }
       return New-IdentityState Exited "processo $recordedPid encerrado (código $code)"
     }
-    if ((Get-NormalizedPath ([PocNative]::GetImagePath($h))) -ne $Owner.ImagePath) { return New-IdentityState Unconfirmed "imagem do PID $recordedPid diferente da registrada" }
+    if (-not [string]::Equals((Get-NormalizedPath ([PocNative]::GetImagePath($h))), $trustedImage, [StringComparison]::Ordinal)) { return New-IdentityState Unconfirmed "imagem atual do PID $recordedPid diferente da registrada na criação" }
   } catch {
-    return New-IdentityState Unconfirmed "não foi possível consultar o processo ${recordedPid}: $($_.Exception.Message)"
+    $e = $_.Exception; if ($e.InnerException) { $e = $e.InnerException }   # exceção do método nativo, sem o invólucro do PowerShell
+    return New-IdentityState Unconfirmed "não foi possível consultar o processo ${recordedPid}: $($e.Message)"
   }
   New-IdentityState Running $null
 }
@@ -536,6 +596,17 @@ function Close-OwnedWindow {
        busca por nome nem por PID).
   Nunca encerra descendentes: apenas registra os que continuarem ativos.
 #>
+# Estado de execução pelo handle do registro (IsRunning). Uma consulta que falha
+# vira PocIdentityException: o estado não pode ser confirmado e nenhuma ação
+# destrutiva é feita sobre o processo.
+function Test-HandleRunning($Owner) {
+  try { [PocNative]::IsRunning($Owner.Process.SafeHandle) }
+  catch {
+    $e = $_.Exception; if ($e.InnerException) { $e = $e.InnerException }
+    throw [PocIdentityException]::new("[$(Get-RecordLabel $Owner)] estado do processo $($Owner.Pid) não pôde ser consultado: $($e.Message)")
+  }
+}
+
 function Stop-OwnedProcess {
   param($Owner, [string]$MainTitle = '')
   if ($null -eq $Owner) { return }
@@ -545,10 +616,10 @@ function Stop-OwnedProcess {
   $p = $Owner.Process
   $result = [ordered]@{ label = $Owner.Label; pid = $Owner.Pid; method = 'já encerrado'; exitCode = $null; leftover = @() }
   $tree = @()
-  if ([PocNative]::IsRunning($p.SafeHandle)) {
+  if (Test-HandleRunning $Owner) {
     $tree = @(Get-ProcessTreePids $Owner)
     if ($MainTitle) {
-      for ($i = 1; $i -le 3 -and [PocNative]::IsRunning($p.SafeHandle); $i++) {
+      for ($i = 1; $i -le 3 -and (Test-HandleRunning $Owner); $i++) {
         $found = @([PocNative]::FindTopLevel($Owner.Pid, $MainTitle))
         if ($found.Count -ne 1) {
           Write-PocLog AVISO "[$($Owner.Label)] tentativa ${i}: $($found.Count) janelas '$MainTitle'; WM_CLOSE não enviado"
@@ -561,12 +632,12 @@ function Stop-OwnedProcess {
           # O processo terminou entre a busca e a validação: não é erro.
         } catch [PocIdentityException] {
           # A janela pode ter sido destruída porque o processo está terminando.
-          if ([PocNative]::IsRunning($p.SafeHandle)) { throw }
+          if (Test-HandleRunning $Owner) { throw }
         }
         [void]$p.WaitForExit(5000)
       }
     }
-    if ([PocNative]::IsRunning($p.SafeHandle)) {
+    if (Test-HandleRunning $Owner) {
       # Revalidação imediatamente antes do Kill (no handle próprio).
       $state = Get-OwnedProcessState $Owner
       if ($state.State -eq 'Unconfirmed') { throw [PocIdentityException]::new("[$($Owner.Label)] encerramento forçado cancelado: $($state.Reason)") }
@@ -607,6 +678,78 @@ function Get-DwmPid {
 function Get-ProcessTreePids($Owner) {
   $uncertain = $null
   [PocNative]::ProcessTree($Owner.Pid, $Owner.CreationTime, [PocNative]::SnapshotProcesses(), [ref]$uncertain)
+}
+
+<#
+  Identidade dos descendentes do app durante a coleta (measure.ps1).
+
+  Update-TreeHandle: para cada PID da árvore ainda sem registro, abre um handle
+  próprio e confere que o horário de criação lido do handle é o mesmo que a
+  árvore validou ($Times, de ProcessTreeTimes). Enquanto o handle estiver
+  aberto, o Windows não reutiliza o PID; depois do término, o handle ainda
+  informa PID, criação e término. Falhas viram um motivo (texto) no registro:
+  a identidade daquele PID não poderá ser confirmada depois.
+
+  Get-DepartedIdentity: para cada PID que estava na árvore da amostra anterior e
+  não está na atual, devolve $true quando o handle comprova que é o mesmo
+  processo validado na árvore e que ele existiu durante o intervalo medido (em
+  execução, ou encerrado depois do início do intervalo); caso contrário, o
+  motivo. Nada aqui é monitoramento contínuo: os handles são abertos e
+  consultados apenas nos instantes de amostragem.
+#>
+function Update-TreeHandle([hashtable]$Registry, [Collections.IDictionary]$Times, [int]$AppPid) {
+  foreach ($procId in @($Times.Keys)) {
+    if ($procId -eq $AppPid -or $Registry.ContainsKey($procId)) { continue }
+    $expected = [long]$Times[$procId]
+    if ($expected -eq [long]::MaxValue) { $Registry[$procId] = "horário de criação do PID $procId não lido ao entrar na árvore"; continue }
+    $h = $null
+    try {
+      $h = [PocNative]::OpenForQuery($procId)
+      $actual = [PocNative]::GetCreationTime($h)
+      if ($actual -ne $expected) {
+        $Registry[$procId] = "PID $procId reutilizado antes da abertura do handle (criação $actual, árvore $expected)"
+        $h.Dispose()
+      } else {
+        $Registry[$procId] = [pscustomobject]@{ Handle = $h; CreationTime = $actual }
+      }
+    } catch {
+      if ($null -ne $h) { $h.Dispose() }
+      $Registry[$procId] = "handle do PID $procId indisponível: $($_.Exception.Message)"
+    }
+  }
+}
+
+function Get-DepartedIdentity {
+  param(
+    [Parameter(Mandatory)] [hashtable]$Registry, [int[]]$PreviousTree = @(), [int[]]$Tree = @(),
+    [Parameter(Mandatory)] [int]$AppPid, [Parameter(Mandatory)] [long]$IntervalStartFileTime
+  )
+  $now = @{}; foreach ($p in @($Tree)) { $now[$p] = $true }
+  $result = @{}
+  foreach ($procId in @($PreviousTree)) {
+    if ($procId -eq $AppPid -or $now.ContainsKey($procId)) { continue }
+    $e = $Registry[$procId]
+    if ($null -eq $e) { $result[$procId] = "evidência de identidade indisponível para o PID $procId"; continue }
+    if ($e -is [string]) { $result[$procId] = $e; continue }
+    try {
+      $h = $e.Handle
+      if ($h.IsInvalid -or $h.IsClosed) { $result[$procId] = "handle do PID $procId inválido"; continue }
+      if ([PocNative]::GetPid($h) -ne $procId) { $result[$procId] = "handle não corresponde ao PID $procId"; continue }
+      if ([PocNative]::GetCreationTime($h) -ne $e.CreationTime) { $result[$procId] = "horário de criação do PID $procId diferente do registrado ao entrar na árvore"; continue }
+      if ([PocNative]::IsRunning($h)) { $result[$procId] = $true; continue }
+      $exit = [PocNative]::GetExitTime($h)
+      if ($exit -le $IntervalStartFileTime) { $result[$procId] = "PID $procId encerrado antes do início do intervalo medido"; continue }
+      $result[$procId] = $true
+    } catch {
+      $result[$procId] = "identidade do PID $procId não verificada: $($_.Exception.Message)"
+    }
+  }
+  $result
+}
+
+function Close-TreeHandle([hashtable]$Registry) {
+  foreach ($e in @($Registry.Values)) { if ($e -isnot [string] -and $null -ne $e) { $e.Handle.Dispose() } }
+  $Registry.Clear()
 }
 
 function Test-RectOverlap($a, $b) {
@@ -803,4 +946,4 @@ function Watch-OwnedCollection {
 Export-ModuleMember -Function Set-PocLog, Write-PocLog, ConvertTo-SafeText, Start-OwnedProcess, Get-OwnedProcessState, Test-OwnedProcess,
   Assert-OwnedProcess, Find-OwnedWindow, Test-NoOwnedWindow, Get-WindowIdentityState, Test-WindowIdentity, Assert-WindowIdentity,
   Close-OwnedWindow, Stop-OwnedProcess, Get-ProcessTreePids, Get-DwmPid, Test-ZOrder, Set-VerifiedZOrder, Watch-OwnedCollection,
-  ConvertTo-CommandLineArg
+  ConvertTo-CommandLineArg, Update-TreeHandle, Get-DepartedIdentity, Close-TreeHandle

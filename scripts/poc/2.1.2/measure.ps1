@@ -23,7 +23,12 @@
   GPU: o Get-Counter fixa as instâncias de "GPU Engine" no início. A cada
   amostra, a lista ATUAL de instâncias é lida (PerformanceCounterCategory, sem
   cache dentro do processo) e comparada à consulta: motor de um grupo fora da
-  consulta = métrica de GPU do grupo indisponível naquela amostra. Ao final,
+  consulta = métrica de GPU do grupo indisponível naquela amostra. Cada
+  descendente recebe um handle próprio quando entra na árvore (criação
+  conferida com a da árvore); se ele sair da árvore com leitura de GPU válida,
+  o handle comprova a identidade (sem reutilização de PID, existente no
+  intervalo) e a leitura é contabilizada; sem comprovação, a GPU do grupo fica
+  indisponível naquela amostra. Ao final,
   uma lista obtida em outro processo é comparada à inicial (verificação
   adicional).
 
@@ -99,6 +104,9 @@ $dwmPid = -1
 $startedAt = Get-Date
 $maxGapSec = 0.0
 $gpuListErrors = 0
+# Handles dos descendentes, abertos quando entram na árvore (Update-TreeHandle):
+# comprovam a identidade de quem sai da árvore com leitura de GPU válida.
+$treeHandles = @{}
 
 try {
   # ---- identidade do processo monitorado
@@ -110,7 +118,9 @@ try {
       $identityFailure = $true
       throw "PID $AppPid tem horário de criação $creation, esperado $AppCreationTime (PID reutilizado ou processo diferente)"
     }
-    if (-not [PocNative]::IsRunning($appHandle)) { $identityFailure = $true; throw "processo $AppPid já encerrado" }
+    # Estado que não pode ser consultado (WAIT_FAILED) = identidade não confirmada.
+    $running = try { [PocNative]::IsRunning($appHandle) } catch { $identityFailure = $true; throw "estado do processo $AppPid não pôde ser consultado: $($e = $_.Exception; if ($e.InnerException) { $e.InnerException.Message } else { $e.Message })" }
+    if (-not $running) { $identityFailure = $true; throw "processo $AppPid já encerrado" }
     $app = [ordered]@{ pid = $AppPid; creationTime = $creation; imagePath = [PocNative]::GetImagePath($appHandle) }
     Write-PocLog INFO "[$Scenario] identidade confirmada: PID $AppPid, $($app.imagePath)"
   }
@@ -155,10 +165,12 @@ try {
   Get-Counter -Counter $counters -SampleInterval $IntervalSec -MaxSamples $expected -ErrorAction SilentlyContinue -ErrorVariable +pdhErrors |
     ForEach-Object {
       $set = $_
-      if ($null -ne $appHandle -and -not [PocNative]::IsRunning($appHandle)) {
-        throw "processo monitorado $AppPid encerrou durante a coleta"
+      if ($null -ne $appHandle) {
+        $running = try { [PocNative]::IsRunning($appHandle) } catch { $identityFailure = $true; throw "estado do processo monitorado $AppPid não pôde ser consultado: $($e = $_.Exception; if ($e.InnerException) { $e.InnerException.Message } else { $e.Message })" }
+        if (-not $running) { throw "processo monitorado $AppPid encerrou durante a coleta" }
       }
       if ($null -ne $prevTime) { $maxGapSec = [math]::Max($maxGapSec, ($set.Timestamp - $prevTime).TotalSeconds) }
+      $intervalStart = $prevTime
       $prevTime = $set.Timestamp
 
       # dwm reiniciado: o novo PID passa a valer. Se não houver exatamente um
@@ -166,10 +178,15 @@ try {
       $nowDwm = try { Get-DwmPid } catch { Write-PocLog AVISO "[$Scenario] $($_.Exception.Message)"; -1 }
       if ($nowDwm -ne $dwmPid) { Write-PocLog AVISO "[$Scenario] dwm.exe mudou de PID ($dwmPid -> $nowDwm)"; $dwmPid = $nowDwm }
 
-      $tree = $null; $uncertain = $null
+      $tree = $null; $uncertain = $null; $departed = @{}
       if ($AppPid -gt 0) {
-        $tree = [PocNative]::ProcessTree($AppPid, $AppCreationTime, [PocNative]::SnapshotProcesses(), [ref]$uncertain)
+        $times = [PocNative]::ProcessTreeTimes($AppPid, $AppCreationTime, [PocNative]::SnapshotProcesses(), [ref]$uncertain)
+        $tree = [int[]]@($times.Keys | Sort-Object)
         $lastTree = $tree
+        Update-TreeHandle $treeHandles $times $AppPid
+        if ($null -ne $prevTree) {
+          $departed = Get-DepartedIdentity -Registry $treeHandles -PreviousTree $prevTree -Tree $tree -AppPid $AppPid -IntervalStartFileTime $intervalStart.ToFileTimeUtc()
+        }
       }
       # Lista atual dos motores de GPU, logo após a amostra ($null = indisponível).
       $gpuNow = try { [string[]]$gpuCategory.GetInstanceNames() } catch {
@@ -185,7 +202,8 @@ try {
       # A partir da 2ª amostra, a lista anterior também é verificada ($null = aquela leitura falhou).
       $previous = @{}; if ($rows.Count -gt 0) { $previous.PreviousGpuInstances = $prevGpuNow }
       $row = ConvertTo-MetricRow -Samples $samples -Names $N -AppPid $AppPid -Tree $tree -TreeUncertain $uncertain `
-        -DwmPid $dwmPid -Timestamp $set.Timestamp.ToString('o') -Scenario $Scenario -GpuInstances $gpuNow -PreviousTree $prevTree @previous
+        -DwmPid $dwmPid -Timestamp $set.Timestamp.ToString('o') -Scenario $Scenario -GpuInstances $gpuNow -PreviousTree $prevTree `
+        -DepartedIdentity $departed @previous
       $prevTree = $tree
       $prevGpuNow = $gpuNow
       $rows.Add($row)
@@ -228,6 +246,7 @@ try {
   Write-PocLog ERRO "[$Scenario] $($_.Exception.Message)"
 } finally {
   if ($null -ne $appHandle) { $appHandle.Dispose() }
+  Close-TreeHandle $treeHandles
 }
 
 # ---- erros do PDH, resumo e status (também em caso de falha: dados parciais)

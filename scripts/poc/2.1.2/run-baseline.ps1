@@ -43,6 +43,14 @@
   executado); 2 = algum Incompleto; 1 = alguma Falha/Cancelado, ou nenhum
   cenário executado; 3 = interrompido por falha de identidade.
 
+  Limpeza final (v3.2): depois dos cenários, todos os processos próprios são
+  verificados (identidade antes de qualquer ação) e o resultado de cada um é
+  registrado em run-status.json (finalCleanup). Falha de identidade nessa
+  passagem = 3; falha de encerramento ou processo remanescente = 1. O código
+  final é o mais grave entre o da coleta e o da limpeza (3 > 1 > 2 > 0). O
+  status de cada cenário continua sendo o da coleta; o da execução completa
+  fica em executionStatus.
+
 .EXAMPLE
   .\run-baseline.ps1 -OutDir .\resultados
   .\run-baseline.ps1 -OutDir .\resultados -Scenarios B,C -DurationSec 180
@@ -167,7 +175,7 @@ function Invoke-Measurement([string]$Name, $App, [object[]]$Stack, $Result) {
   }
   Write-PocLog INFO "$Name coleta ${DurationSec}s (intervalo ${IntervalSec}s)"
   $m = Start-OwnedProcess -FilePath $PowerShellExe -ArgumentList ([string[]]$argList) -Label "measure-$Name"
-  $script:Owned.Add($m)
+  Add-Owned $m $Name
   $checkMs = [int][math]::Min(5000, [math]::Max(1000, $DurationSec * 500))
   $w = Watch-OwnedCollection -Collector $m -App $App -Stack $Stack -TimeoutSec ($DurationSec + 180) -CheckIntervalMs $checkMs
   $Result.measureExit = $w.exitCode
@@ -175,7 +183,7 @@ function Invoke-Measurement([string]$Name, $App, [object[]]$Stack, $Result) {
   $Result.zViolationsDuringCollection = $w.zViolations
   $Result.zMaxCheckGapMs = $w.maxCheckGapMs
   $rep = Resolve-MeasurementReport -StatusPath $files[2] -Scenario $Name -RunToken $token -ExitCode $w.exitCode `
-    -ExpectedSamples $expected -DataPaths @($files[0], $files[1])
+    -ExpectedSamples $expected -AppPid $(if ($App) { $App.Pid } else { 0 }) -CsvPath $files[0] -SummaryPath $files[1]
   $Result.status = $rep.status
   foreach ($r in @($rep.reasons)) { if ($r) { $Result.reasons.Add($r) } }
   if ($rep.identityFailure) { throw [PocIdentityException]::new("coletor de ${Name}: falha de identidade: $($rep.reasons -join ' | ')") }
@@ -196,7 +204,10 @@ function Invoke-Measurement([string]$Name, $App, [object[]]$Stack, $Result) {
   Write-PocLog INFO "$Name concluído: $($Result.status) (coletor: código $($w.exitCode))"
 }
 
+# Todos os processos iniciados por este script, com o cenário que os iniciou
+# (percorridos na limpeza final).
 $script:Owned = New-Object System.Collections.Generic.List[object]
+function Add-Owned($Record, [string]$Scenario) { $script:Owned.Add([pscustomobject]@{ Record = $Record; Scenario = $Scenario }) }
 $results = New-Object System.Collections.Generic.List[object]
 $aborted = $null
 
@@ -214,13 +225,13 @@ foreach ($sc in $Scenarios) {
       'A' { Wait-Warmup 'A' $null; Invoke-Measurement 'A' $null $null $res }
       'Bpre' {
         if (-not $BaselineExe) { $res.status = 'Ignorado'; $res.reasons.Add('-BaselineExe não informado'); Write-PocLog INFO 'Bpre ignorado: -BaselineExe não informado'; break }
-        $app = Start-App $BaselineExe -Label 'Bpre-app'; $script:Owned.Add($app)
+        $app = Start-App $BaselineExe -Label 'Bpre-app'; Add-Owned $app $sc
         [void](Wait-AppReady $app $false); Wait-Warmup 'Bpre' $app; Invoke-Measurement 'Bpre' $app $null $res
       }
-      'B' { $app = Start-App $Exe -Label 'B-app'; $script:Owned.Add($app); [void](Wait-AppReady $app $false); Wait-Warmup 'B' $app; Invoke-Measurement 'B' $app $null $res }
-      'C' { $app = Start-App $Exe -Lab -Label 'C-app'; $script:Owned.Add($app); [void](Wait-AppReady $app $true); Wait-Warmup 'C' $app; Invoke-Measurement 'C' $app $null $res }
+      'B' { $app = Start-App $Exe -Label 'B-app'; Add-Owned $app $sc; [void](Wait-AppReady $app $false); Wait-Warmup 'B' $app; Invoke-Measurement 'B' $app $null $res }
+      'C' { $app = Start-App $Exe -Lab -Label 'C-app'; Add-Owned $app $sc; [void](Wait-AppReady $app $true); Wait-Warmup 'C' $app; Invoke-Measurement 'C' $app $null $res }
       'D' {
-        $app = Start-App $Exe -Lab -Label 'D-app'; $script:Owned.Add($app)
+        $app = Start-App $Exe -Lab -Label 'D-app'; Add-Owned $app $sc
         $w = Wait-AppReady $app $true
         Start-Sleep -Seconds 5   # deixa a lab terminar de renderizar antes de fechá-la
         if (-not (Close-OwnedWindow -Window $w.Lab -TimeoutSec 10)) { throw 'glass-lab não fechou após WM_CLOSE' }
@@ -233,9 +244,9 @@ foreach ($sc in $Scenarios) {
       }
       { $_ -in 'E0', 'E' } {
         $bd = Start-OwnedProcess -FilePath $PowerShellExe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $backdrop, '-Animate') -Label "$sc-fundo" -NoWindow
-        $script:Owned.Add($bd)
+        Add-Owned $bd $sc
         $bdWin = Find-OwnedWindow -Owner $bd -Title $BackdropTitle -TimeoutSec 30
-        $app = Start-App $Exe -Lab:($sc -eq 'E') -Label "$sc-app"; $script:Owned.Add($app)
+        $app = Start-App $Exe -Lab:($sc -eq 'E') -Label "$sc-app"; Add-Owned $app $sc
         $w = Wait-AppReady $app ($sc -eq 'E')
         Start-Sleep -Seconds 5
         # Planejado (de baixo para cima): principal < fundo animado < lab.
@@ -273,23 +284,73 @@ foreach ($sc in $Scenarios) {
   }
 }
 
-# Garantia final: processos próprios que ainda estejam em execução.
+<#
+  Limpeza final (v3.2): percorre TODOS os processos próprios e registra o
+  resultado de cada um em finalCleanup. A identidade é verificada antes de
+  qualquer ação; sobre identidade não confirmada nada é feito. Resultados:
+    'já encerrado'               identidade confirmada, processo encerrado;
+    'encerrado na limpeza final' encerrado agora, com Exited CONFIRMADO depois;
+    'falha'                      encerramento falhou ou o processo continua ativo;
+    'falha de identidade'        identidade não confirmada (antes ou depois).
+  Uma falha de identidade resulta em código 3; uma falha, em 1 (ver abaixo).
+#>
+function Get-CleanupState($Record) {
+  # Get-OwnedProcessState já converte falhas de consulta em Unconfirmed; uma
+  # exceção inesperada também é tratada como estado não confirmado.
+  try { Get-OwnedProcessState $Record }
+  catch { [pscustomobject]@{ State = 'Unconfirmed'; Reason = "estado não pôde ser verificado: $($_.Exception.Message)" } }
+}
+$finalCleanup = New-Object System.Collections.Generic.List[object]
 foreach ($o in $script:Owned) {
-  try { if ($o.Process -and -not $o.Process.HasExited) { [void](Stop-OwnedProcess -Owner $o) } }
-  catch { Write-PocLog ERRO "limpeza final de $($o.Label): $($_.Exception.Message)" }
+  $rec = $o.Record
+  $entry = [ordered]@{ label = $rec.Label; scenario = $o.Scenario; pid = $rec.Pid; creationTime = $rec.CreationTime; result = $null; reason = $null }
+  $state = Get-CleanupState $rec
+  if ($state.State -eq 'Unconfirmed') { $entry.result = 'falha de identidade'; $entry.reason = "nenhuma ação executada: $($state.Reason)" }
+  elseif ($state.State -eq 'Exited') { $entry.result = 'já encerrado'; $entry.reason = $state.Reason }
+  else {
+    $stopError = $null; $method = $null
+    try { $method = (Stop-OwnedProcess -Owner $rec).method }
+    catch [PocIdentityException] { $entry.result = 'falha de identidade'; $entry.reason = $_.Exception.Message }
+    catch { $stopError = [string]$_.Exception.Message }
+    if ($null -eq $entry.result) {
+      # Só é "encerrado" quando o estado confirmado depois da ação é Exited.
+      $after = Get-CleanupState $rec
+      if ($after.State -eq 'Unconfirmed') { $entry.result = 'falha de identidade'; $entry.reason = (@($stopError, $after.Reason) | Where-Object { $_ }) -join '; ' }
+      elseif ($stopError) { $entry.result = 'falha'; $entry.reason = $stopError }
+      elseif ($after.State -eq 'Exited') { $entry.result = 'encerrado na limpeza final'; $entry.reason = "método: $method" }
+      else { $entry.result = 'falha'; $entry.reason = "processo $($rec.Pid) continua em execução após a limpeza final (método: $method)" }
+    }
+  }
+  $finalCleanup.Add([pscustomobject]$entry)
+  $level = if ($entry.result -in 'falha', 'falha de identidade') { 'ERRO' } else { 'INFO' }
+  Write-PocLog $level "limpeza final de $($entry.label) (cenário $($entry.scenario), PID $($entry.pid)): $($entry.result)$(if ($entry.reason) { " - $($entry.reason)" })"
 }
 
+# Código da COLETA (status dos cenários; inalterado em relação à v3.1).
 $statuses = @($results | ForEach-Object { $_.status })
 $executed = @($statuses | Where-Object { $_ -ne 'Ignorado' })
 $unexpected = @($statuses | Where-Object { $_ -notin 'Sucesso', 'Incompleto', 'Falha', 'Cancelado', 'Ignorado', 'Não executado' })
-$exitCode = if ($aborted) { 3 }
+$collectionExitCode = if ($aborted) { 3 }
             elseif ($unexpected.Count -or $statuses -contains 'Falha' -or $statuses -contains 'Cancelado' -or $statuses -contains 'Não executado') { 1 }
             elseif (-not $executed.Count) { Write-PocLog ERRO 'nenhum cenário executado'; 1 }
             elseif ($statuses -contains 'Incompleto') { 2 }
             else { 0 }
+# Código da limpeza final.
+$cleanupResults = @($finalCleanup | ForEach-Object { $_.result })
+$cleanupExitCode = if ($cleanupResults -contains 'falha de identidade') { 3 } elseif ($cleanupResults -contains 'falha') { 1 } else { 0 }
+# Código da EXECUÇÃO: o mais grave dos dois, na prioridade 3 > 1 > 2 > 0 (nunca rebaixa).
+$severity = @{ 0 = 0; 2 = 1; 1 = 2; 3 = 3 }
+$exitCode = if ($severity[$cleanupExitCode] -gt $severity[$collectionExitCode]) { $cleanupExitCode } else { $collectionExitCode }
+$executionStatus = @{ 0 = 'Sucesso'; 2 = 'Incompleto'; 1 = 'Falha'; 3 = 'Falha de identidade' }[$exitCode]
+if ($exitCode -ne $collectionExitCode) { Write-PocLog ERRO "limpeza final: código da execução $exitCode ($executionStatus); código da coleta $collectionExitCode" }
 
-[ordered]@{ runId = $runId; exitCode = $exitCode; aborted = $aborted; scenarios = $results } |
-  ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $RunDir 'run-status.json') -Encoding UTF8
+# "status" de cada cenário = resultado da COLETA (dados preservados);
+# executionStatus/exitCode = resultado da EXECUÇÃO completa, inclusive a limpeza final.
+[ordered]@{
+  runId = $runId; exitCode = $exitCode; executionStatus = $executionStatus
+  collectionExitCode = $collectionExitCode; cleanupExitCode = $cleanupExitCode
+  aborted = $aborted; scenarios = $results; finalCleanup = $finalCleanup
+} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $RunDir 'run-status.json') -Encoding UTF8
 
 # Resumo consolidado (um cabeçalho, linhas de todos os cenários coletados).
 # A primeira coluna traz o status do cenário: dados parciais de cenários sem
@@ -306,5 +367,5 @@ if ($sumFiles.Count) {
 }
 
 foreach ($r in $results) { Write-PocLog INFO ("{0,-5} {1}{2}" -f $r.scenario, $r.status, $(if ($r.reasons.Count) { ' - ' + ($r.reasons -join ' | ') } else { '' })) }
-Write-PocLog INFO "Fim. Código de saída $exitCode. Resultados em $RunDir"
+Write-PocLog INFO "Fim. Execução: $executionStatus (código de saída $exitCode; coleta: $collectionExitCode; limpeza final: $cleanupExitCode). Resultados em $RunDir"
 exit $exitCode

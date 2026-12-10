@@ -256,6 +256,149 @@ try {
     Assert-Equal 'já encerrado' $r.method 'método'
   }
 
+  Write-Host 'Prioridade da identidade sobre o estado de execução (2.1.2 final, Correção 03)'
+  function Start-Sleeper([string]$Label) {
+    $o = Start-OwnedProcess -FilePath $ps -NoWindow -Label $Label -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 300')
+    $owned.Add($o); $o
+  }
+  $idAlive = Start-Sleeper 'id-ativo'
+  $idGone = Start-Sleeper 'id-encerrado'
+  $idGone.Process.Kill(); [void]$idGone.Process.WaitForExit(5000)
+  $notepad = Join-Path $env:SystemRoot 'System32\notepad.exe'
+  Invoke-TestCase 'processo ativo com identidade válida -> Running' {
+    Assert-Equal 'Running' (Get-OwnedProcessState $idAlive).State 'estado'
+    Assert-Equal 'Running' (Get-OwnedProcessState (Copy-Record $idAlive @{})).State 'cópia fiel do registro'
+  }
+  Invoke-TestCase 'processo encerrado com identidade válida -> Exited (término, não identidade)' {
+    Assert-True $idGone.Process.HasExited 'pré-condição: encerrado'
+    $s = Get-OwnedProcessState $idGone
+    Assert-Equal 'Exited' $s.State "estado ($($s.Reason))"
+    Assert-Throws { Assert-OwnedProcess $idGone 'teste' } ([PocProcessExitedException]) 'encerrado' 'exceção de término'
+  }
+  Invoke-TestCase 'processo ativo com ImagePath adulterado -> Unconfirmed' {
+    foreach ($img in @($notepad, $idAlive.ImagePath.ToUpperInvariant(), '', $null)) {
+      $s = Get-OwnedProcessState (Copy-Record $idAlive @{ ImagePath = $img })
+      Assert-Equal 'Unconfirmed' $s.State "estado com ImagePath '$img'"; Assert-True ($s.Reason -like '*imagem*') "motivo: $($s.Reason)"
+    }
+  }
+  Invoke-TestCase 'processo encerrado com ImagePath adulterado -> Unconfirmed (antes da correção: Exited)' {
+    foreach ($img in @($notepad, $idGone.ImagePath.ToUpperInvariant(), '', $null)) {
+      $s = Get-OwnedProcessState (Copy-Record $idGone @{ ImagePath = $img })
+      Assert-Equal 'Unconfirmed' $s.State "estado com ImagePath '$img'"; Assert-True ($s.Reason -like '*imagem*') "motivo: $($s.Reason)"
+    }
+    Assert-Throws { Assert-OwnedProcess (Copy-Record $idGone @{ ImagePath = $notepad }) 'teste' } ([PocIdentityException]) 'imagem' 'exceção de identidade'
+  }
+  Invoke-TestCase 'PID adulterado após o encerramento -> Unconfirmed' {
+    foreach ($p in @($idAlive.Pid, 0, -1, 'abc')) {
+      Assert-Equal 'Unconfirmed' (Get-OwnedProcessState (Copy-Record $idGone @{ Pid = $p })).State "PID '$p'"
+    }
+  }
+  Invoke-TestCase 'horário de criação incompatível -> Unconfirmed (ativo e encerrado)' {
+    foreach ($o in $idAlive, $idGone) {
+      $s = Get-OwnedProcessState (Copy-Record $o @{ CreationTime = $o.CreationTime + 1 })
+      Assert-Equal 'Unconfirmed' $s.State "$($o.Label)"; Assert-True ($s.Reason -like '*horário de criação*') "motivo: $($s.Reason)"
+    }
+    # Registro com os dados de outro processo artificial, mas o handle deste.
+    Assert-Equal 'Unconfirmed' (Get-OwnedProcessState (Copy-Record $idGone @{ Pid = $idAlive.Pid; CreationTime = $idAlive.CreationTime })).State 'dados de outro processo'
+  }
+  Invoke-TestCase 'evidência de identidade indisponível (processo não iniciado por Start-OwnedProcess) -> Unconfirmed, ativo ou encerrado' {
+    # Processo artificial iniciado diretamente: PID, criação e imagem verdadeiros, mas sem a evidência registrada na criação.
+    $psi = [Diagnostics.ProcessStartInfo]::new($ps, '-NoProfile -Command "Start-Sleep -Seconds 120"')
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $raw = [Diagnostics.Process]::Start($psi)
+    $owned.Add([pscustomobject]@{ Label = 'sem-evidencia'; Process = $raw })
+    $rec = [pscustomobject]@{ Label = 'sem-evidencia'; Process = $raw; Pid = $raw.Id; CreationTime = [PocNative]::GetCreationTime($raw.SafeHandle)
+      ImagePath = [IO.Path]::GetFullPath([PocNative]::GetImagePath($raw.SafeHandle)).TrimEnd('\'); ExpectedPath = $ps }
+    $s = Get-OwnedProcessState $rec
+    Assert-Equal 'Unconfirmed' $s.State 'ativo'; Assert-True ($s.Reason -like '*evidência de identidade indisponível*') "motivo: $($s.Reason)"
+    $raw.Kill(); [void]$raw.WaitForExit(5000)
+    Assert-Equal 'Unconfirmed' (Get-OwnedProcessState $rec).State 'encerrado'
+    Assert-Throws { Stop-OwnedProcess -Owner $rec } ([PocIdentityException]) 'evidência' 'encerramento recusado'
+  }
+  Invoke-TestCase 'propagação: identidade adulterada de processo encerrado interrompe acompanhamento e encerramento (PocIdentityException = código 3 no executor)' {
+    $forgedGone = Copy-Record $idGone @{ ImagePath = $notepad }
+    # Antes da correção: appExited = true (Falha, código 1), sem interromper o benchmark.
+    $coll = New-FakeCollector 'coletor-identidade-encerrado' 20000
+    Assert-Throws { Watch-OwnedCollection -Collector $coll -App $forgedGone -TimeoutSec 30 -CheckIntervalMs 500 } ([PocIdentityException]) 'imagem' 'acompanhamento da coleta'
+    Assert-True $coll.Process.HasExited 'coletor encerrado pelo handle próprio'
+    Assert-Throws { Stop-OwnedProcess -Owner $forgedGone -MainTitle 'Dark Liquid Glass Windows' } ([PocIdentityException]) 'imagem' 'limpeza do cenário'
+    # O mesmo processo com o registro íntegro: término (não identidade).
+    $r = Watch-OwnedCollection -Collector (New-FakeCollector 'coletor-encerrado-integro' 1500) -App $idGone -TimeoutSec 30 -CheckIntervalMs 500
+    Assert-True $r.appExited 'registro íntegro: término registrado'
+  }
+
+  Write-Host 'Resultado da espera (WaitForSingleObject) em IsRunning (2.1.2, quarta rodada, Correção 03)'
+  # Handle de consulta SEM SYNCHRONIZE, aberto pelo teste para os processos artificiais acima.
+  Add-Type -Namespace PocTest -Name Limited -UsingNamespace Microsoft.Win32.SafeHandles -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError = true)] static extern SafeProcessHandle OpenProcess(uint access, bool inherit, int pid);
+public static SafeProcessHandle OpenQueryOnly(int pid) {
+  SafeProcessHandle h = OpenProcess(0x1000, false, pid);   // PROCESS_QUERY_LIMITED_INFORMATION, sem SYNCHRONIZE
+  if (h.IsInvalid) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+  return h;
+}
+'@
+  # Exceção lançada pelo método nativo (sem o invólucro MethodInvocationException do PowerShell).
+  function Get-NativeException([scriptblock]$Block) {
+    try { & $Block } catch { $e = $_.Exception; if ($e.InnerException) { return $e.InnerException } return $e }
+    throw 'nenhuma exceção lançada'
+  }
+  $limitedAlive = [PocTest.Limited]::OpenQueryOnly($idAlive.Pid)
+  $limitedRec = Copy-Record $idAlive @{ Process = [pscustomobject]@{ SafeHandle = $limitedAlive } }
+  Invoke-TestCase 'processo ativo com handle válido -> IsRunning verdadeiro, Running' {
+    Assert-Equal $true ([PocNative]::IsRunning($idAlive.Process.SafeHandle)) 'handle do Process.Start'
+    $q = [PocNative]::OpenForQuery($idAlive.Pid)
+    try { Assert-Equal $true ([PocNative]::IsRunning($q)) 'handle de OpenForQuery (com SYNCHRONIZE)' } finally { $q.Dispose() }
+    Assert-Equal 'Running' (Get-OwnedProcessState $idAlive).State 'estado'
+  }
+  Invoke-TestCase 'processo encerrado com handle válido -> IsRunning falso, Exited' {
+    Assert-Equal $false ([PocNative]::IsRunning($idGone.Process.SafeHandle)) 'IsRunning'
+    Assert-Equal 'Exited' (Get-OwnedProcessState $idGone).State 'estado'
+  }
+  Invoke-TestCase 'reprodução do Codex: processo ativo, handle sem SYNCHRONIZE -> WAIT_FAILED, Unconfirmed (antes: Exited)' {
+    $e = Get-NativeException { [PocNative]::IsRunning($limitedAlive) }
+    Assert-True ($e -is [ComponentModel.Win32Exception]) "tipo: $($e.GetType().FullName)"
+    Assert-Equal 5 $e.NativeErrorCode 'erro nativo capturado (ERROR_ACCESS_DENIED)'
+    Assert-True ($e.Message -like '*WAIT_FAILED*') "mensagem: $($e.Message)"
+    $s = Get-OwnedProcessState $limitedRec
+    Assert-Equal 'Unconfirmed' $s.State "estado ($($s.Reason))"
+    Assert-True ($s.Reason -like '*WAIT_FAILED*') "motivo: $($s.Reason)"
+    Assert-True (-not $idAlive.Process.HasExited) 'o processo artificial continua em execução'
+  }
+  Invoke-TestCase 'handle inválido ou fechado -> exceção, nunca "encerrado"; Unconfirmed' {
+    $closed = [PocNative]::OpenForQuery($idAlive.Pid); $closed.Dispose()
+    $e = Get-NativeException { [PocNative]::IsRunning($closed) }
+    Assert-True ($e -is [ObjectDisposedException]) "handle fechado: $($e.GetType().FullName)"
+    $invalid = [Microsoft.Win32.SafeHandles.SafeProcessHandle]::new([IntPtr]::Zero, $false)
+    $e = Get-NativeException { [PocNative]::IsRunning($invalid) }
+    Assert-True ($e -is [ComponentModel.Win32Exception] -and $e.NativeErrorCode -eq 6) "handle inválido: $($e.GetType().Name) $($e.Message)"
+    foreach ($h in $closed, $invalid) {
+      Assert-Equal 'Unconfirmed' (Get-OwnedProcessState (Copy-Record $idAlive @{ Process = [pscustomobject]@{ SafeHandle = $h } })).State 'estado'
+    }
+  }
+  Invoke-TestCase 'resultado inesperado da espera (simulado em InterpretWait) -> exceção' {
+    Assert-Equal $true ([PocNative]::InterpretWait(0x102, 0)) 'WAIT_TIMEOUT = em execução'
+    Assert-Equal $false ([PocNative]::InterpretWait(0, 0)) 'WAIT_OBJECT_0 = encerrado'
+    $e = Get-NativeException { [PocNative]::InterpretWait([uint32]::MaxValue, 6) }
+    Assert-True ($e -is [ComponentModel.Win32Exception] -and $e.NativeErrorCode -eq 6) "WAIT_FAILED: $($e.Message)"
+    foreach ($r in 0x80, 0x1, 0x101, 0x12345) {   # WAIT_ABANDONED e valores sem significado para um processo
+      $e = Get-NativeException { [PocNative]::InterpretWait([uint32]$r, 0) }
+      Assert-True ($e -is [InvalidOperationException] -and $e.Message -like ('*0x{0:X}*' -f $r)) ("0x{0:X}: {1}" -f $r, $e.Message)
+    }
+  }
+  Invoke-TestCase 'propagação de Unconfirmed: verificação, janela, acompanhamento e encerramento (código 3 no executor); evidência de GPU indisponível' {
+    Assert-Throws { Assert-OwnedProcess $limitedRec 'teste' } ([PocIdentityException]) 'WAIT_FAILED' 'Assert-OwnedProcess'
+    Assert-Throws { Find-OwnedWindow -Owner $limitedRec -Title 'x' -TimeoutSec 0 } ([PocIdentityException]) 'WAIT_FAILED' 'Find-OwnedWindow'
+    $coll = New-FakeCollector 'coletor-wait-failed' 20000
+    Assert-Throws { Watch-OwnedCollection -Collector $coll -App $limitedRec -TimeoutSec 30 -CheckIntervalMs 500 } ([PocIdentityException]) 'WAIT_FAILED' 'Watch-OwnedCollection'
+    Assert-True $coll.Process.HasExited 'coletor encerrado pelo handle próprio'
+    Assert-Throws { Stop-OwnedProcess -Owner $limitedRec -MainTitle 'x' } ([PocIdentityException]) 'WAIT_FAILED' 'Stop-OwnedProcess'
+    Assert-True (-not $idAlive.Process.HasExited) 'nenhuma ação destrutiva: o processo artificial continua em execução'
+    # Get-DepartedIdentity: a consulta que falha não comprova a associação (leitura de GPU fica indisponível).
+    $reg = @{ $idAlive.Pid = [pscustomobject]@{ Handle = $limitedAlive; CreationTime = $idAlive.CreationTime } }
+    $d = Get-DepartedIdentity -Registry $reg -PreviousTree @(1, $idAlive.Pid) -Tree @(1) -AppPid 1 -IntervalStartFileTime 0
+    Assert-True ($d[$idAlive.Pid] -is [string] -and $d[$idAlive.Pid] -like '*WAIT_FAILED*') "evidência: $($d[$idAlive.Pid])"
+  }
+
   Write-Host 'Encerramento'
   Invoke-TestCase 'encerramento normal por WM_CLOSE validado' {
     $r = Stop-OwnedProcess -Owner $graceful -MainTitle 'Dark Liquid Glass Windows'
