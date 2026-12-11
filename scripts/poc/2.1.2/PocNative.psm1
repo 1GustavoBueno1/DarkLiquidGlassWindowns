@@ -6,9 +6,10 @@
   Regras (fail-safe):
 
   - Processos: só operamos sobre processos iniciados por este código, via
-    Start-OwnedProcess. O objeto Process mantém aberto o handle devolvido por
-    CreateProcess; enquanto um handle estiver aberto, o Windows não reutiliza o
-    PID. A identidade registrada é PID + horário de criação + caminho da imagem,
+    Start-OwnedProcess. O objeto Process mantém aberto um handle do processo,
+    conferido na criação contra o handle devolvido por CreateProcess; enquanto
+    um handle estiver aberto, o Windows não reutiliza o PID. Processos próprios
+    são criados sem herança de handles (bInheritHandles = FALSE). A identidade registrada é PID + horário de criação + caminho da imagem,
     e o PID registrado precisa ser o PID do próprio handle (GetProcessId). A
     imagem lida do handle na criação é guardada fora do registro (o registro é
     adulterável) e confere a identidade também depois do término do processo.
@@ -77,6 +78,13 @@ public sealed class PocProcessEntry {
   public int Pid; public int ParentPid; public string ExeName;
 }
 
+// Processo recém-criado por CreateSuspendedNoInherit: handles devolvidos por
+// CreateProcess (processo e thread principal, ainda suspensa). Dispose fecha os dois.
+public sealed class PocCreatedProcess : IDisposable {
+  public int Pid; public SafeProcessHandle Process; public SafeWaitHandle Thread;
+  public void Dispose() { if (Thread != null) Thread.Dispose(); if (Process != null) Process.Dispose(); }
+}
+
 public static class PocNative {
   [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
 
@@ -115,6 +123,19 @@ public static class PocNative {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool Process32FirstW(SafeFileHandle h, ref PROCESSENTRY32W e);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool Process32NextW(SafeFileHandle h, ref PROCESSENTRY32W e);
 
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct STARTUPINFOW {
+    public int cb; public string lpReserved, lpDesktop, lpTitle;
+    public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+    public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+  }
+  [StructLayout(LayoutKind.Sequential)] struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inheritHandles, uint flags, IntPtr env, string dir, ref STARTUPINFOW si, out PROCESS_INFORMATION pi);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern uint ResumeThread(SafeHandle h);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateProcess(SafeHandle h, uint code);
+  const uint CREATE_SUSPENDED = 0x4, CREATE_NO_WINDOW = 0x08000000;
+
   const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, SYNCHRONIZE = 0x00100000;
   const uint WAIT_OBJECT_0 = 0, WAIT_TIMEOUT = 0x102, WAIT_FAILED = 0xFFFFFFFF, GA_ROOT = 2, GW_HWNDPREV = 3;
   const int GWL_EXSTYLE = -20, WS_EX_TOPMOST = 0x8, DWMWA_CLOAKED = 14;
@@ -122,6 +143,40 @@ public static class PocNative {
   const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
 
   // ---------------------------------------------------------------- processos
+
+  // Cria um processo SUSPENSO e SEM herança de handles (bInheritHandles =
+  // FALSE). Process.Start do .NET Framework sempre passa TRUE: o filho herdaria
+  // todo handle herdável do chamador, inclusive as pontas de escrita dos pipes
+  // de stdout/stderr (e cópias extras delas que o PowerShell mantém), e um filho
+  // remanescente impediria quem lê esses pipes de receber o fim dos fluxos.
+  // Ambiente e console são os do chamador (env = NULL; sem CREATE_NEW_CONSOLE);
+  // um filho de console que compartilha o console continua escrevendo nele.
+  // O processo fica suspenso para que quem chama associe a ele um objeto Process
+  // e confira a identidade antes de Resume. Em falha, nenhum processo é criado.
+  public static PocCreatedProcess CreateSuspendedNoInherit(string path, string commandLine, string workDir, bool noWindow) {
+    var si = new STARTUPINFOW(); si.cb = Marshal.SizeOf(typeof(STARTUPINFOW));
+    PROCESS_INFORMATION pi;
+    uint flags = CREATE_SUSPENDED | (noWindow ? CREATE_NO_WINDOW : 0);
+    if (!CreateProcessW(path, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, false, flags, IntPtr.Zero, workDir, ref si, out pi)) {
+      int err = Marshal.GetLastWin32Error();
+      throw new Win32Exception(err, "CreateProcess falhou para '" + path + "' (erro " + err + "): " + new Win32Exception(err).Message);
+    }
+    return new PocCreatedProcess { Pid = pi.dwProcessId, Process = new SafeProcessHandle(pi.hProcess, true), Thread = new SafeWaitHandle(pi.hThread, true) };
+  }
+
+  public static void Resume(PocCreatedProcess p) {
+    if (ResumeThread(p.Thread) == 0xFFFFFFFF) {
+      int err = Marshal.GetLastWin32Error();
+      throw new Win32Exception(err, "ResumeThread falhou para o PID " + p.Pid + " (erro " + err + ")");
+    }
+  }
+
+  // Encerra um processo criado por CreateSuspendedNoInherit que não pôde ser
+  // associado (ainda suspenso: nunca executou). Usa o handle de CreateProcess,
+  // cuja identidade é certa. Devolve 0 ou o código de erro do Windows.
+  public static int TerminateCreated(PocCreatedProcess p) {
+    return TerminateProcess(p.Process, 1) ? 0 : Math.Max(1, Marshal.GetLastWin32Error());
+  }
 
   // Abre um handle próprio (consulta + espera). Quem chama deve fazer Dispose.
   // Enquanto o handle estiver aberto, o PID não é reutilizado pelo Windows.
@@ -319,8 +374,8 @@ public static class PocNative {
 
 $script:LogPath = $null
 
-# Imagem de cada processo iniciado por Start-OwnedProcess, lida do handle
-# devolvido por CreateProcess no momento da criação. A chave vem do próprio
+# Imagem de cada processo iniciado por Start-OwnedProcess, lida na criação do
+# handle do Process (conferido contra o handle devolvido por CreateProcess). A chave vem do próprio
 # handle (PID + horário de criação, que identificam um processo de forma única),
 # nunca dos campos do registro, que são adulteráveis. Necessária porque, depois
 # do término, QueryFullProcessImageName falha no handle (ERROR_GEN_FAILURE, 31;
@@ -354,9 +409,19 @@ function ConvertTo-CommandLineArg([string]$Arg) {
 }
 
 <#
-  Inicia um processo e registra sua identidade. O Process devolvido por
-  Process.Start (UseShellExecute = false) guarda o handle do CreateProcess,
-  então não existe intervalo em que o PID possa ser reutilizado.
+  Inicia um processo e registra sua identidade.
+  Criação sem herança de handles: o processo é criado por CreateProcess com
+  bInheritHandles = FALSE (Process.Start sempre passa TRUE). Assim nenhum
+  processo próprio herda os pipes de stdout/stderr do chamador; um processo
+  remanescente não impede quem lê a saída deste script de receber o fim dos
+  fluxos. Um filho de console que compartilha o console continua escrevendo
+  nele; com a saída do chamador redirecionada, a saída do filho não é repassada
+  (measure.ps1 grava o próprio log).
+  O processo é criado suspenso; o objeto Process é associado ao PID enquanto o
+  handle de CreateProcess está aberto (o PID não pode ser reutilizado) e o
+  handle do Process é conferido contra o de CreateProcess (PID e horário de
+  criação) antes de retomar a execução. Daí em diante, a identidade é a mesma
+  de antes: o handle mantido pelo Process.
 #>
 function Start-OwnedProcess {
   param(
@@ -367,13 +432,23 @@ function Start-OwnedProcess {
   )
   $path = Get-NormalizedPath $FilePath
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Executável não encontrado: $path" }
-  $psi = [Diagnostics.ProcessStartInfo]::new($path)
-  $psi.UseShellExecute = $false
-  $psi.CreateNoWindow = [bool]$NoWindow
-  $psi.WorkingDirectory = Split-Path $path
-  $psi.Arguments = ($ArgumentList | ForEach-Object { ConvertTo-CommandLineArg $_ }) -join ' '
-  $p = [Diagnostics.Process]::Start($psi)
-  $handle = $p.SafeHandle
+  $cmdLine = (@($path) + @($ArgumentList) | ForEach-Object { ConvertTo-CommandLineArg $_ }) -join ' '
+  $created = [PocNative]::CreateSuspendedNoInherit($path, $cmdLine, (Split-Path $path), [bool]$NoWindow)
+  try {
+    try {
+      $p = [Diagnostics.Process]::GetProcessById($created.Pid)
+      $handle = $p.SafeHandle   # aberto agora, com o processo suspenso; o Process o mantém
+      if ([PocNative]::GetPid($handle) -ne $created.Pid -or [PocNative]::GetCreationTime($handle) -ne [PocNative]::GetCreationTime($created.Process)) {
+        throw [PocIdentityException]::new("[$Label] o handle do Process não corresponde ao processo criado (PID $($created.Pid))")
+      }
+      [PocNative]::Resume($created)
+    } catch {
+      # Processo próprio, ainda suspenso: encerrado pelo handle de CreateProcess.
+      $err = [PocNative]::TerminateCreated($created)
+      if ($err) { Write-PocLog ERRO "[$Label] processo suspenso PID $($created.Pid) não pôde ser encerrado (erro $err)" }
+      throw
+    }
+  } finally { $created.Dispose() }
   if ([PocNative]::GetPid($handle) -ne $p.Id) {
     # Não deveria acontecer: Process.Id e o handle vêm do mesmo CreateProcess.
     throw [PocIdentityException]::new("[$Label] PID $($p.Id) não corresponde ao handle devolvido por CreateProcess")

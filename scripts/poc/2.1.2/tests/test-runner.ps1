@@ -320,6 +320,69 @@ Invoke-TestCase 'estado não consultável (WAIT_FAILED) -> falha de identidade, 
   } finally { Assert-Equal 1 (Stop-RunnerLeftover $r.dir) 'o app não foi encerrado pelo executor e foi encerrado pelo teste' }
 }
 
+<#
+  Executor com stdout/stderr em PIPES reais (Process com redirecionamento) e
+  leitura assíncrona dos dois fluxos. Prazos máximos: o executor precisa
+  terminar em 300 s e o fim dos dois fluxos precisa chegar em $EofTimeoutMs
+  depois disso. Não espera além dos prazos: se o fim não chegar, devolve
+  eofReceived = $false e a limpeza do teste (Stop-RunnerLeftover) encerra o app
+  remanescente, o que fecha o pipe e libera as leituras pendentes.
+#>
+function Invoke-PipedRunner([string]$Out, [hashtable]$Env, [string]$Scenarios = 'B', [int]$EofTimeoutMs = 15000) {
+  $psi = [Diagnostics.ProcessStartInfo]::new($ps)
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -OutDir "{1}" -Exe "{2}" -Scenarios {3} -DurationSec 4 -WarmupSec 0' -f (Join-Path $hooked 'run-baseline.ps1'), $Out, $exe, $Scenarios
+  foreach ($k in $Env.Keys) { $psi.EnvironmentVariables[$k] = $Env[$k] }
+  $p = [Diagnostics.Process]::Start($psi)
+  $outTask = $p.StandardOutput.ReadToEndAsync()
+  $errTask = $p.StandardError.ReadToEndAsync()
+  if (-not $p.WaitForExit(300000)) { throw "executor com pipes não terminou em 300 s (PID $($p.Id))" }
+  $code = $p.ExitCode
+  $eof = [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($outTask, $errTask), $EofTimeoutMs)
+  $dir = @(Get-ChildItem $Out -Directory -ErrorAction SilentlyContinue)
+  $d = if ($dir.Count -eq 1) { $dir[0].FullName } else { $null }
+  $st = if ($d -and (Test-Path (Join-Path $d 'run-status.json'))) { Get-Content (Join-Path $d 'run-status.json') -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
+  [pscustomobject]@{ code = $code; status = $st; dir = $d; eofReceived = $eof; stdout = $outTask; stderr = $errTask; process = $p }
+}
+# O app registrado na limpeza final (PID + horário de criação + imagem de teste) ainda está em execução?
+function Test-LeftoverAlive($Run, [string]$Label = 'B-app') {
+  $e = @(Get-FinalEntry $Run $Label)
+  if ($e.Count -ne 1) { return $false }
+  $h = try { [PocNative]::OpenForQuery([int]$e[0].pid) } catch { $null }
+  if ($null -eq $h) { return $false }
+  try {
+    ([PocNative]::GetCreationTime($h) -eq [long]$e[0].creationTime) -and
+      [string]::Equals([PocNative]::GetImagePath($h), $exe, [StringComparison]::OrdinalIgnoreCase) -and
+      [PocNative]::IsRunning($h)
+  } finally { $h.Dispose() }
+}
+
+Write-Host 'Saída do executor por pipe com processo próprio remanescente (2.1.2, revisão da v3.2; app real + coletor artificial + falhas injetadas)'
+foreach ($case in @(@{ mode = 'final-fail'; code = 1 }, @{ mode = 'final-identity'; code = 3 })) {
+  Invoke-TestCase "pipe real: executor termina com $($case.code) ($($case.mode)) e o chamador recebe o fim de stdout e stderr com o app remanescente vivo (antes: leitura bloqueada)" {
+    $r = Invoke-PipedRunner (Join-Path $work "p-$($case.mode)") @{ POC212_FAKE_MEASURE_MODE = 'valid'; POC212_FAKE_STOP_MODE = $case.mode }
+    try {
+      Assert-Equal $case.code $r.code 'código do executor'
+      $alive = Test-LeftoverAlive $r
+      Assert-True $alive 'app remanescente ainda em execução (pré-condição do cenário)'
+      Assert-True $r.eofReceived 'fim de stdout e stderr recebido em até 15 s após o término do executor'
+      Assert-True (Test-LeftoverAlive $r) 'app remanescente continua vivo depois do fim dos fluxos'
+      # Só ASCII: o executor escreve na página de código do console (acentos podem não sobreviver à decodificação).
+      Assert-True ($r.stdout.Result -like "*Fim. Execu*Resultados em $($r.dir)*") 'stdout completo (linha final do executor recebida)'
+    } finally {
+      Assert-Equal 1 (Stop-RunnerLeftover $r.dir) 'app remanescente encerrado pelo teste'
+      if ($r) {
+        [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($r.stdout, $r.stderr), 30000)
+        if ($r.stdout.IsCompleted) { $r.stdout.Result, $r.stderr.Result | Out-File -Append (Join-Path $work 'runner-output.txt') }
+        $r.process.Dispose()
+      }
+    }
+  }
+}
+
 Write-Host 'Verificações da ordem Z durante a coleta (Correção 05; app real + coletor artificial)'
 Invoke-TestCase 'E0 sem verificações da ordem Z durante a coleta -> nunca Sucesso' {
   $r = Invoke-FakeRunner 'valid' (Join-Path $work 'f-e0') 'E0' @('-DurationSec', '4', '-WarmupSec', '0')
