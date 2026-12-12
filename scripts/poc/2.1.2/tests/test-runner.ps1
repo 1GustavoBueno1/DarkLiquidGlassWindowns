@@ -182,7 +182,7 @@ New-Item -ItemType Directory $hooked | Out-Null
 foreach ($f in 'run-baseline.ps1', 'PocMetrics.psm1', 'backdrop.ps1') { Copy-Item (Join-Path $PSScriptRoot "..\$f") $hooked }
 Copy-Item (Join-Path $PSScriptRoot 'fake-measure.ps1') (Join-Path $hooked 'measure.ps1')
 $nat = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\PocNative.psm1'), [Text.Encoding]::UTF8)
-foreach ($fn in 'Start-OwnedProcess', 'Stop-OwnedProcess') {
+foreach ($fn in 'Start-OwnedProcess', 'Stop-OwnedProcess', 'Watch-OwnedCollection') {
   Assert-Equal 1 ([regex]::Matches($nat, "(?m)^function $fn \{")).Count "definição única de $fn"
   $nat = [regex]::Replace($nat, "(?m)^function $fn \{", "function ${fn}Original {")
 }
@@ -219,22 +219,26 @@ function Invoke-HookedRunner([string]$Out, [hashtable]$Env, [string]$Scenarios =
   execução ("[<cenário>-app] iniciado: PID n, criação t") e cuja imagem é o
   executável de teste; o handle aberto na verificação impede a reutilização do
   PID até o encerramento. Devolve quantos foram encerrados.
+  -Kind measure: o mesmo para o coletor ("[measure-<cenário>] iniciado: ..."),
+  cuja imagem é o powershell.exe de $PSHOME (processo sem janela: Kill direto).
 #>
-function Stop-RunnerLeftover([string]$Dir) {
+function Stop-RunnerLeftover([string]$Dir, [ValidateSet('app', 'measure')] [string]$Kind = 'app') {
   $n = 0
   $log = if ($Dir) { Join-Path $Dir 'run.log' } else { $null }
   if (-not $log -or -not (Test-Path $log)) { return 0 }
-  foreach ($m in [regex]::Matches((Get-Content $log -Raw -Encoding UTF8), '\[[^\]]+-app\] iniciado: PID (\d+), criação (\S+)')) {
+  $labelRx = if ($Kind -eq 'measure') { 'measure-[^\]]+' } else { '[^\]]+-app' }
+  $image = if ($Kind -eq 'measure') { $ps } else { $exe }
+  foreach ($m in [regex]::Matches((Get-Content $log -Raw -Encoding UTF8), "\[$labelRx\] iniciado: PID (\d+), criação (\S+)")) {
     $procId = [int]$m.Groups[1].Value
     $h = try { [PocNative]::OpenForQuery($procId) } catch { $null }
     if ($null -eq $h) { continue }
     try {
       if ([DateTime]::FromFileTimeUtc([PocNative]::GetCreationTime($h)).ToString('o') -ne $m.Groups[2].Value) { continue }
-      if (-not [string]::Equals([PocNative]::GetImagePath($h), $exe, [StringComparison]::OrdinalIgnoreCase)) { continue }
+      if (-not [string]::Equals([PocNative]::GetImagePath($h), $image, [StringComparison]::OrdinalIgnoreCase)) { continue }
       if (-not [PocNative]::IsRunning($h)) { continue }
       $p = [Diagnostics.Process]::GetProcessById($procId)
-      [void]$p.CloseMainWindow()
-      if (-not $p.WaitForExit(10000)) { $p.Kill(); [void]$p.WaitForExit(5000) }
+      if ([PocNative]::GetCreationTime($p.SafeHandle) -ne [PocNative]::GetCreationTime($h)) { continue }
+      if (-not $p.CloseMainWindow() -or -not $p.WaitForExit(10000)) { $p.Kill(); [void]$p.WaitForExit(5000) }
       $n++
     } finally { $h.Dispose() }
   }
@@ -348,14 +352,14 @@ function Invoke-PipedRunner([string]$Out, [hashtable]$Env, [string]$Scenarios = 
   [pscustomobject]@{ code = $code; status = $st; dir = $d; eofReceived = $eof; stdout = $outTask; stderr = $errTask; process = $p }
 }
 # O app registrado na limpeza final (PID + horário de criação + imagem de teste) ainda está em execução?
-function Test-LeftoverAlive($Run, [string]$Label = 'B-app') {
+function Test-LeftoverAlive($Run, [string]$Label = 'B-app', [string]$Image = $exe) {
   $e = @(Get-FinalEntry $Run $Label)
   if ($e.Count -ne 1) { return $false }
   $h = try { [PocNative]::OpenForQuery([int]$e[0].pid) } catch { $null }
   if ($null -eq $h) { return $false }
   try {
     ([PocNative]::GetCreationTime($h) -eq [long]$e[0].creationTime) -and
-      [string]::Equals([PocNative]::GetImagePath($h), $exe, [StringComparison]::OrdinalIgnoreCase) -and
+      [string]::Equals([PocNative]::GetImagePath($h), $Image, [StringComparison]::OrdinalIgnoreCase) -and
       [PocNative]::IsRunning($h)
   } finally { $h.Dispose() }
 }
@@ -381,6 +385,43 @@ foreach ($case in @(@{ mode = 'final-fail'; code = 1 }, @{ mode = 'final-identit
       }
     }
   }
+}
+
+Write-Host 'Saída do executor por pipe com o COLETOR remanescente (2.1.2, revisão dirigida, achado 1; app real + coletor artificial + falhas injetadas)'
+# O coletor (powershell.exe, processo de console que compartilha o console do
+# executor) continua em execução: o acompanhamento atinge o prazo, o encerramento
+# do coletor é simulado sem efeito e a limpeza final falha (1) ou não confirma a
+# identidade (3).
+foreach ($case in @(@{ mode = 'final-fail'; code = 1 }, @{ mode = 'final-identity'; code = 3 })) {
+  Invoke-TestCase "pipe real: executor termina com $($case.code) ($($case.mode)) e o chamador recebe o fim de stdout e stderr com o COLETOR remanescente vivo" {
+    $r = Invoke-PipedRunner (Join-Path $work "pc-$($case.mode)") @{
+      POC212_FAKE_MEASURE_MODE = 'linger'; POC212_FAKE_WATCH_MODE = 'timeout'; POC212_FAKE_STOP_TARGET = 'measure'; POC212_FAKE_STOP_MODE = $case.mode
+    }
+    try {
+      Assert-Equal $case.code $r.code 'código do executor'
+      Assert-True (Test-LeftoverAlive $r 'measure-B' $ps) 'coletor remanescente ainda em execução (pré-condição do cenário)'
+      Assert-True $r.eofReceived 'fim de stdout e stderr recebido em até 15 s após o término do executor'
+      Assert-True (Test-LeftoverAlive $r 'measure-B' $ps) 'coletor remanescente continua vivo depois do fim dos fluxos'
+      Assert-True ($r.stdout.Result -like "*Fim. Execu*Resultados em $($r.dir)*") 'stdout completo (linha final do executor recebida)'
+    } finally {
+      Assert-Equal 1 (Stop-RunnerLeftover $r.dir 'measure') 'coletor remanescente encerrado pelo teste'
+      Assert-Equal 0 (Stop-RunnerLeftover $r.dir) 'nenhum app remanescente'
+      if ($r) {
+        [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($r.stdout, $r.stderr), 30000)
+        if ($r.stdout.IsCompleted) { $r.stdout.Result, $r.stderr.Result | Out-File -Append (Join-Path $work 'runner-output.txt') }
+        $r.process.Dispose()
+      }
+    }
+  }
+}
+Invoke-TestCase 'erro do coletor anterior à abertura de measure.log -> preservado no diretório da execução, executor 1' {
+  $r = Invoke-FakeRunner 'early-error' (Join-Path $work 'f-erro-inicial')
+  Assert-Equal 1 $r.code 'código'; Assert-Equal 'Falha' $r.status.scenarios[0].status 'status'
+  Assert-True (-not (Test-Path (Join-Path $r.dir 'A.measure.log'))) 'pré-condição: measure.log não foi aberto'
+  $console = Join-Path $r.dir 'A.measure.console.txt'
+  Assert-True (Test-Path $console) 'saída de console do coletor preservada'
+  # O formatador de erros do PowerShell quebra a mensagem na largura do console.
+  Assert-True ((Get-Content $console -Raw) -match 'erro\s+inicial\s+do\s+coletor\s+artificial\s+antes\s+do\s+measure\.log') "conteúdo: $(Get-Content $console -Raw)"
 }
 
 Write-Host 'Verificações da ordem Z durante a coleta (Correção 05; app real + coletor artificial)'

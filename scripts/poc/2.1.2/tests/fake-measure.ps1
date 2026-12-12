@@ -21,6 +21,10 @@
     corrupt        relatório com JSON inválido, código 0
     wrong-scenario relatório com o token atual, mas de outro cenário, código 0
     identity       relatório correto de falha de identidade (Falha), código 3
+    linger         escreve uma linha em stdout e outra em stderr e continua em
+                   execução por até 120 s (coletor remanescente), sem relatório
+    early-error    como measure.ps1 com parâmetro inválido: erro em stderr ANTES
+                   de qualquer arquivo (inclusive measure.log), código 1
 #>
 param(
   [Parameter(Mandatory)] [string]$Scenario,
@@ -86,5 +90,10 @@ switch ($mode) {
   'corrupt'        { Write-Data; [IO.File]::WriteAllText((Join-Path $OutDir "$Scenario.status.json"), '{ "status": "Sucesso", ', $enc); exit 0 }
   'wrong-scenario' { Write-Data; Write-Report 'Sucesso' 0 $RunToken 'B'; exit 0 }
   'identity'       { Write-Data; Write-Report 'Falha' 3 $RunToken; exit 3 }
+  'linger'         {
+    [Console]::Out.WriteLine('coletor artificial: linger (stdout)'); [Console]::Error.WriteLine('coletor artificial: linger (stderr)')
+    Start-Sleep -Seconds 120; exit 1
+  }
+  'early-error'    { Write-Error "erro inicial do coletor artificial antes do measure.log: cenário '$Scenario'" -ErrorAction Continue; exit 1 }
   default          { [Console]::Error.WriteLine("modo desconhecido: '$mode'"); exit 1 }
 }

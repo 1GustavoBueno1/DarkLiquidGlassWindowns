@@ -64,6 +64,22 @@ try {
     Assert-Equal 1 $r3.code 'RunToken inválido'; Assert-Equal $null $r3.status 'nenhum relatório com token inválido'
     Assert-True (-not (Test-Path (Join-Path $work 'fora.csv'))) 'nada gravado fora do diretório'
   }
+  Invoke-TestCase 'erro anterior à abertura de measure.log, coletor iniciado como no executor (Start-OwnedProcess -OutputPath) -> preservado no arquivo de saída (2.1.2, revisão dirigida, achado 1)' {
+    $dir = Join-Path $work 'neg-saida'; New-Item -ItemType Directory $dir | Out-Null
+    $out = Join-Path $dir 'inicial.measure.console.txt'
+    # Sem -NoWindow: o coletor compartilha o console, como em run-baseline.ps1.
+    $m = Start-OwnedProcess -FilePath $ps -Label 'measure-erro-inicial' -OutputPath $out -ArgumentList @(
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $measure, '-Scenario', '..\fora', '-OutDir', $dir, '-DurationSec', '4')
+    $owned.Add($m)
+    Assert-True $m.Process.WaitForExit(60000) 'coletor terminou'
+    Assert-Equal 1 $m.Process.ExitCode 'código'
+    Assert-Equal 0 @(Get-ChildItem $dir -Filter '*.measure.log').Count 'pré-condição: measure.log não foi aberto'
+    # O console grava na página de código OEM: só ASCII na comparação.
+    $text = [IO.File]::ReadAllText($out)
+    Assert-True ($text -match 'nome\s+de\s+cen\S+\s+inv\S+lido') "erro inicial preservado: $text"
+    Assert-Throws { Start-OwnedProcess -FilePath $ps -Label 'saida-existente' -OutputPath $out -ArgumentList @('-NoProfile', '-Command', 'exit 0') } ([Exception]) 'arquivo de saída' 'arquivo de saída existente não é sobrescrito' | Out-Null
+    Assert-True ([IO.File]::ReadAllText($out) -eq $text) 'arquivo de saída intacto'
+  }
 
   Write-Host 'Positivos'
   $okDir = Join-Path $work 'pos'

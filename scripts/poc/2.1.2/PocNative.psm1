@@ -9,7 +9,8 @@
     Start-OwnedProcess. O objeto Process mantém aberto um handle do processo,
     conferido na criação contra o handle devolvido por CreateProcess; enquanto
     um handle estiver aberto, o Windows não reutiliza o PID. Processos próprios
-    são criados sem herança de handles (bInheritHandles = FALSE). A identidade registrada é PID + horário de criação + caminho da imagem,
+    não recebem nenhum handle do chamador: só stdin/stdout/stderr explícitos
+    (NUL ou um arquivo novo; ver CreateSuspendedNoInherit). A identidade registrada é PID + horário de criação + caminho da imagem,
     e o PID registrado precisa ser o PID do próprio handle (GetProcessId). A
     imagem lida do handle na criação é guardada fora do registro (o registro é
     adulterável) e confere a identidade também depois do término do processo.
@@ -129,12 +130,23 @@ public static class PocNative {
     public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
     public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
   }
+  [StructLayout(LayoutKind.Sequential)] struct STARTUPINFOEXW { public STARTUPINFOW StartupInfo; public IntPtr lpAttributeList; }
   [StructLayout(LayoutKind.Sequential)] struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-  static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inheritHandles, uint flags, IntPtr env, string dir, ref STARTUPINFOW si, out PROCESS_INFORMATION pi);
+  static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inheritHandles, uint flags, IntPtr env, string dir, ref STARTUPINFOEXW si, out PROCESS_INFORMATION pi);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr attribute, IntPtr value, IntPtr size, IntPtr previous, IntPtr returnSize);
+  [DllImport("kernel32.dll")] static extern void DeleteProcThreadAttributeList(IntPtr list);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool DuplicateHandle(IntPtr sourceProcess, SafeHandle source, IntPtr targetProcess, out IntPtr target, uint access, bool inherit, uint options);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
   [DllImport("kernel32.dll", SetLastError = true)] static extern uint ResumeThread(SafeHandle h);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateProcess(SafeHandle h, uint code);
-  const uint CREATE_SUSPENDED = 0x4, CREATE_NO_WINDOW = 0x08000000;
+  const uint CREATE_SUSPENDED = 0x4, CREATE_NO_WINDOW = 0x08000000, EXTENDED_STARTUPINFO_PRESENT = 0x80000;
+  const int STARTF_USESTDHANDLES = 0x100;
+  const uint DUPLICATE_SAME_ACCESS = 0x2, GENERIC_READ = 0x80000000, GENERIC_WRITE = 0x40000000, FILE_SHARE_READ = 0x1, FILE_SHARE_WRITE = 0x2, OPEN_EXISTING = 3;
+  static readonly IntPtr PROC_THREAD_ATTRIBUTE_HANDLE_LIST = new IntPtr(0x20002);
 
   const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, SYNCHRONIZE = 0x00100000;
   const uint WAIT_OBJECT_0 = 0, WAIT_TIMEOUT = 0x102, WAIT_FAILED = 0xFFFFFFFF, GA_ROOT = 2, GW_HWNDPREV = 3;
@@ -144,24 +156,102 @@ public static class PocNative {
 
   // ---------------------------------------------------------------- processos
 
-  // Cria um processo SUSPENSO e SEM herança de handles (bInheritHandles =
-  // FALSE). Process.Start do .NET Framework sempre passa TRUE: o filho herdaria
-  // todo handle herdável do chamador, inclusive as pontas de escrita dos pipes
-  // de stdout/stderr (e cópias extras delas que o PowerShell mantém), e um filho
-  // remanescente impediria quem lê esses pipes de receber o fim dos fluxos.
-  // Ambiente e console são os do chamador (env = NULL; sem CREATE_NEW_CONSOLE);
-  // um filho de console que compartilha o console continua escrevendo nele.
+  // Cria um processo SUSPENSO que não recebe nenhum handle do chamador, exceto
+  // stdin/stdout/stderr explícitos:
+  //   stdin  = NUL;
+  //   stdout = stderr = "output" (arquivo aberto por quem chama), ou NUL se nulo.
+  //
+  // Por que não basta bInheritHandles = FALSE (versão anterior): sem
+  // STARTF_USESTDHANDLES, o CreateProcess DUPLICA os handles padrão do chamador
+  // no filho de console (subsistema CUI) mesmo com bInheritHandles = FALSE
+  // (verificado no Windows 10 19045: um powershell.exe filho, sem
+  // CREATE_NO_WINDOW, manteve aberto o pipe de stdout do chamador depois que o
+  // chamador terminou; com CREATE_NO_WINDOW, não). Process.Start do .NET
+  // Framework, por sua vez, sempre passa TRUE e o filho herdaria todo handle
+  // herdável do chamador.
+  //
+  // Mecanismo (documentado, Windows Vista ou superior): STARTF_USESTDHANDLES
+  // exige handles herdáveis e bInheritHandles = TRUE; para que SÓ esses handles
+  // sejam herdados, a lista PROC_THREAD_ATTRIBUTE_HANDLE_LIST
+  // (EXTENDED_STARTUPINFO_PRESENT) restringe a herança a eles. Os handles da
+  // lista são DUPLICATAS herdáveis criadas aqui e fechadas logo depois do
+  // CreateProcess: os handles de quem chama continuam não herdáveis. Risco
+  // residual: outra thread deste processo que chame CreateProcess com
+  // bInheritHandles = TRUE e SEM lista, entre a duplicação e o fechamento,
+  // herdaria também essas duplicatas (NUL ou o arquivo de saída, nunca os pipes
+  // do chamador). Os scripts da PoC não criam processos em paralelo.
+  //
+  // Ambiente e console são os do chamador (env = NULL; sem CREATE_NEW_CONSOLE).
   // O processo fica suspenso para que quem chama associe a ele um objeto Process
-  // e confira a identidade antes de Resume. Em falha, nenhum processo é criado.
-  public static PocCreatedProcess CreateSuspendedNoInherit(string path, string commandLine, string workDir, bool noWindow) {
-    var si = new STARTUPINFOW(); si.cb = Marshal.SizeOf(typeof(STARTUPINFOW));
-    PROCESS_INFORMATION pi;
-    uint flags = CREATE_SUSPENDED | (noWindow ? CREATE_NO_WINDOW : 0);
-    if (!CreateProcessW(path, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, false, flags, IntPtr.Zero, workDir, ref si, out pi)) {
-      int err = Marshal.GetLastWin32Error();
-      throw new Win32Exception(err, "CreateProcess falhou para '" + path + "' (erro " + err + "): " + new Win32Exception(err).Message);
+  // e confira a identidade antes de Resume. Em falha, nenhum processo é criado e
+  // todos os recursos nativos alocados aqui são liberados (finally).
+  public static PocCreatedProcess CreateSuspendedNoInherit(string path, string commandLine, string workDir, bool noWindow, SafeFileHandle output) {
+    SafeFileHandle nulIn = null, nulOut = null;
+    IntPtr dupIn = IntPtr.Zero, dupOut = IntPtr.Zero, list = IntPtr.Zero, handles = IntPtr.Zero;
+    bool listInitialized = false;
+    try {
+      nulIn = OpenNul(GENERIC_READ);
+      if (output == null) nulOut = OpenNul(GENERIC_WRITE);
+      else if (output.IsInvalid || output.IsClosed) throw new ArgumentException("handle de saída inválido ou fechado");
+      dupIn = DuplicateInheritable(nulIn);
+      dupOut = DuplicateInheritable(output ?? nulOut);
+
+      // Lista de atributos: 1ª chamada só informa o tamanho (falha esperada com
+      // ERROR_INSUFFICIENT_BUFFER); a memória é liberada no finally.
+      IntPtr size = IntPtr.Zero;
+      InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+      if (size == IntPtr.Zero) throw LastError("InitializeProcThreadAttributeList (tamanho)");
+      list = Marshal.AllocHGlobal(size);
+      if (!InitializeProcThreadAttributeList(list, 1, 0, ref size)) throw LastError("InitializeProcThreadAttributeList");
+      listInitialized = true;
+      // O vetor de handles precisa continuar válido até o CreateProcess (liberado no finally).
+      handles = Marshal.AllocHGlobal(2 * IntPtr.Size);
+      Marshal.WriteIntPtr(handles, 0, dupIn);
+      Marshal.WriteIntPtr(handles, IntPtr.Size, dupOut);
+      if (!UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, new IntPtr(2 * IntPtr.Size), IntPtr.Zero, IntPtr.Zero))
+        throw LastError("UpdateProcThreadAttribute(PROC_THREAD_ATTRIBUTE_HANDLE_LIST)");
+
+      var si = new STARTUPINFOEXW();
+      si.StartupInfo.cb = Marshal.SizeOf(typeof(STARTUPINFOEXW));
+      si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+      si.StartupInfo.hStdInput = dupIn; si.StartupInfo.hStdOutput = dupOut; si.StartupInfo.hStdError = dupOut;
+      si.lpAttributeList = list;
+      PROCESS_INFORMATION pi;
+      uint flags = CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT | (noWindow ? CREATE_NO_WINDOW : 0);
+      // bInheritHandles = TRUE é exigido por STARTF_USESTDHANDLES; a lista acima
+      // limita a herança às duas duplicatas.
+      if (!CreateProcessW(path, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true, flags, IntPtr.Zero, workDir, ref si, out pi)) {
+        int err = Marshal.GetLastWin32Error();
+        throw new Win32Exception(err, "CreateProcess falhou para '" + path + "' (erro " + err + "): " + new Win32Exception(err).Message);
+      }
+      return new PocCreatedProcess { Pid = pi.dwProcessId, Process = new SafeProcessHandle(pi.hProcess, true), Thread = new SafeWaitHandle(pi.hThread, true) };
+    } finally {
+      if (listInitialized) DeleteProcThreadAttributeList(list);
+      if (list != IntPtr.Zero) Marshal.FreeHGlobal(list);
+      if (handles != IntPtr.Zero) Marshal.FreeHGlobal(handles);
+      if (dupIn != IntPtr.Zero) CloseHandle(dupIn);
+      if (dupOut != IntPtr.Zero) CloseHandle(dupOut);
+      if (nulIn != null) nulIn.Dispose();
+      if (nulOut != null) nulOut.Dispose();
     }
-    return new PocCreatedProcess { Pid = pi.dwProcessId, Process = new SafeProcessHandle(pi.hProcess, true), Thread = new SafeWaitHandle(pi.hThread, true) };
+  }
+
+  static Win32Exception LastError(string what) {
+    int err = Marshal.GetLastWin32Error();
+    return new Win32Exception(err, what + " falhou (erro " + err + "): " + new Win32Exception(err).Message);
+  }
+
+  static SafeFileHandle OpenNul(uint access) {
+    SafeFileHandle h = CreateFileW("NUL", access, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+    if (h.IsInvalid) { Win32Exception e = LastError("CreateFile(NUL)"); h.Dispose(); throw e; }
+    return h;
+  }
+
+  // Duplicata HERDÁVEL de h, no próprio processo; quem chama fecha (CloseHandle).
+  static IntPtr DuplicateInheritable(SafeHandle h) {
+    IntPtr self = GetCurrentProcess(), dup;
+    if (!DuplicateHandle(self, h, self, out dup, 0, true, DUPLICATE_SAME_ACCESS)) throw LastError("DuplicateHandle");
+    return dup;
   }
 
   public static void Resume(PocCreatedProcess p) {
@@ -176,6 +266,15 @@ public static class PocNative {
   // cuja identidade é certa. Devolve 0 ou o código de erro do Windows.
   public static int TerminateCreated(PocCreatedProcess p) {
     return TerminateProcess(p.Process, 1) ? 0 : Math.Max(1, Marshal.GetLastWin32Error());
+  }
+
+  // Aguarda o término do processo do handle de CreateProcess por até ms
+  // milissegundos (TerminateProcess é assíncrono). Verdadeiro = terminou;
+  // falso = prazo esgotado. WAIT_FAILED lança exceção (nunca vira término).
+  public static bool WaitCreatedExit(PocCreatedProcess p, uint ms) {
+    uint r = WaitForSingleObject(p.Process, ms);
+    int err = r == WAIT_FAILED ? Marshal.GetLastWin32Error() : 0;   // lido imediatamente
+    return !InterpretWait(r, err);
   }
 
   // Abre um handle próprio (consulta + espera). Quem chama deve fazer Dispose.
@@ -402,6 +501,24 @@ function ConvertTo-SafeText([string]$Text, [int]$Max = 80) {
 
 function Get-NormalizedPath([string]$Path) { [IO.Path]::GetFullPath($Path).TrimEnd('\') }
 
+# Encerra, pelo handle de CreateProcess, um processo próprio cujo registro não
+# chegou a ser devolvido, e aguarda o término. TerminateProcess falha
+# (ERROR_ACCESS_DENIED) se o processo já terminou sozinho: quem decide é a
+# espera. Não lança: quem chama propaga a falha original; uma falha aqui é
+# registrada como ERRO (processo possivelmente remanescente).
+function Stop-CreatedProcess([PocCreatedProcess]$Created, [string]$Label, [bool]$Resumed) {
+  $state = if ($Resumed) { 'retomado' } else { 'suspenso' }
+  try {
+    $err = [PocNative]::TerminateCreated($Created)
+    if ([PocNative]::WaitCreatedExit($Created, 5000)) {
+      $how = if ($err) { "já havia terminado (TerminateProcess: erro $err); término confirmado" } else { 'encerrado' }
+      Write-PocLog AVISO "[$Label] processo $state PID $($Created.Pid) $how pelo handle de CreateProcess (falha antes de devolver o registro)"
+    } else {
+      Write-PocLog ERRO "[$Label] processo $state PID $($Created.Pid) não terminou em 5 s (TerminateProcess: $(if ($err) { "erro $err" } else { 'aceito' }))"
+    }
+  } catch { Write-PocLog ERRO "[$Label] encerramento do processo $state PID $($Created.Pid) falhou: $($_.Exception.Message)" }
+}
+
 # Aspas para CreateProcess (regras do CommandLineToArgvW).
 function ConvertTo-CommandLineArg([string]$Arg) {
   if ($Arg -ne '' -and $Arg -notmatch '[\s"]') { return $Arg }
@@ -410,59 +527,83 @@ function ConvertTo-CommandLineArg([string]$Arg) {
 
 <#
   Inicia um processo e registra sua identidade.
-  Criação sem herança de handles: o processo é criado por CreateProcess com
-  bInheritHandles = FALSE (Process.Start sempre passa TRUE). Assim nenhum
-  processo próprio herda os pipes de stdout/stderr do chamador; um processo
-  remanescente não impede quem lê a saída deste script de receber o fim dos
-  fluxos. Um filho de console que compartilha o console continua escrevendo
-  nele; com a saída do chamador redirecionada, a saída do filho não é repassada
-  (measure.ps1 grava o próprio log).
+  Handles: o processo não recebe nenhum handle do chamador (ver
+  CreateSuspendedNoInherit). stdin é NUL; stdout e stderr vão para -OutputPath
+  (arquivo novo, criado aqui; nunca sobrescrito) ou, sem ele, para NUL. Assim
+  nenhum processo próprio, nem mesmo um filho de console que compartilha o
+  console do chamador, mantém abertos os pipes de stdout/stderr do chamador; um
+  processo remanescente não impede quem lê a saída deste script de receber o
+  fim dos fluxos. -OutputPath preserva tudo o que o filho escreve no console
+  (inclusive erros anteriores a qualquer log próprio dele).
   O processo é criado suspenso; o objeto Process é associado ao PID enquanto o
   handle de CreateProcess está aberto (o PID não pode ser reutilizado) e o
   handle do Process é conferido contra o de CreateProcess (PID e horário de
   criação) antes de retomar a execução. Daí em diante, a identidade é a mesma
   de antes: o handle mantido pelo Process.
+  Falha antes de devolver o registro (antes ou depois de retomar): o processo
+  é encerrado pelo handle de CreateProcess, o término é aguardado (até 5 s),
+  o objeto Process e os handles de CreateProcess são liberados e a exceção
+  original é propagada. -TestHook (somente testes) é chamado com
+  ('antes-de-retomar' | 'depois-de-retomar', Process, PocCreatedProcess) para
+  simular falhas.
 #>
 function Start-OwnedProcess {
   param(
     [Parameter(Mandatory)] [string]$FilePath,
     [string[]]$ArgumentList = @(),
     [Parameter(Mandatory)] [string]$Label,
-    [switch]$NoWindow
+    [switch]$NoWindow,
+    [string]$OutputPath,
+    [scriptblock]$TestHook
   )
   $path = Get-NormalizedPath $FilePath
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Executável não encontrado: $path" }
   $cmdLine = (@($path) + @($ArgumentList) | ForEach-Object { ConvertTo-CommandLineArg $_ }) -join ' '
-  $created = [PocNative]::CreateSuspendedNoInherit($path, $cmdLine, (Split-Path $path), [bool]$NoWindow)
+  $out = $null
+  if ($OutputPath) {
+    $outPath = [IO.Path]::GetFullPath($OutputPath)
+    # FileShare.ReadWrite: quem chama pode ler o arquivo enquanto o filho escreve.
+    try { $out = [IO.File]::Open($outPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite) }
+    catch { $e = $_.Exception; if ($e.InnerException) { $e = $e.InnerException }; throw "[$Label] arquivo de saída não pôde ser criado (nunca é sobrescrito): ${outPath}: $($e.Message)" }
+  }
+  # O filho recebe uma duplicata do handle do arquivo; a cópia deste processo é fechada em seguida.
+  try { $created = [PocNative]::CreateSuspendedNoInherit($path, $cmdLine, (Split-Path $path), [bool]$NoWindow, $(if ($out) { $out.SafeFileHandle } else { $null })) }
+  finally { if ($out) { $out.Dispose() } }
+  $p = $null; $resumed = $false
   try {
-    try {
-      $p = [Diagnostics.Process]::GetProcessById($created.Pid)
-      $handle = $p.SafeHandle   # aberto agora, com o processo suspenso; o Process o mantém
-      if ([PocNative]::GetPid($handle) -ne $created.Pid -or [PocNative]::GetCreationTime($handle) -ne [PocNative]::GetCreationTime($created.Process)) {
-        throw [PocIdentityException]::new("[$Label] o handle do Process não corresponde ao processo criado (PID $($created.Pid))")
-      }
-      [PocNative]::Resume($created)
-    } catch {
-      # Processo próprio, ainda suspenso: encerrado pelo handle de CreateProcess.
-      $err = [PocNative]::TerminateCreated($created)
-      if ($err) { Write-PocLog ERRO "[$Label] processo suspenso PID $($created.Pid) não pôde ser encerrado (erro $err)" }
-      throw
+    $p = [Diagnostics.Process]::GetProcessById($created.Pid)
+    $handle = $p.SafeHandle   # aberto agora, com o processo suspenso; o Process o mantém
+    if ([PocNative]::GetPid($handle) -ne $created.Pid -or [PocNative]::GetCreationTime($handle) -ne [PocNative]::GetCreationTime($created.Process)) {
+      throw [PocIdentityException]::new("[$Label] o handle do Process não corresponde ao processo criado (PID $($created.Pid))")
     }
+    if ($TestHook) { & $TestHook 'antes-de-retomar' $p $created }
+    [PocNative]::Resume($created); $resumed = $true
+    if ($TestHook) { & $TestHook 'depois-de-retomar' $p $created }
+    if ([PocNative]::GetPid($handle) -ne $p.Id) {
+      # Não deveria acontecer: Process.Id e o handle vêm do mesmo CreateProcess.
+      throw [PocIdentityException]::new("[$Label] PID $($p.Id) não corresponde ao handle devolvido por CreateProcess")
+    }
+    $rec = [pscustomobject]@{
+      Label = $Label; Process = $p; Pid = $p.Id
+      CreationTime = [PocNative]::GetCreationTime($handle)
+      ImagePath = Get-NormalizedPath ([PocNative]::GetImagePath($handle))
+      ExpectedPath = $path
+    }
+    if ($rec.ImagePath -ne $path) {
+      # Não deveria acontecer: é o processo que acabamos de criar.
+      throw [PocIdentityException]::new("[$Label] imagem inesperada: '$($rec.ImagePath)' (esperado '$path')")
+    }
+  } catch {
+    # Nenhum registro foi devolvido: ninguém mais pode encerrar este processo nem
+    # descartar este Process. Suspenso ou já retomado, o processo é encerrado
+    # pelo handle de CreateProcess (identidade certa) e o término é aguardado;
+    # os handles são liberados agora, não quando o coletor de lixo finalizar os
+    # objetos. A falha original é propagada.
+    $failure = $_
+    Stop-CreatedProcess -Created $created -Label $Label -Resumed $resumed
+    if ($null -ne $p) { $p.Dispose() }
+    throw $failure
   } finally { $created.Dispose() }
-  if ([PocNative]::GetPid($handle) -ne $p.Id) {
-    # Não deveria acontecer: Process.Id e o handle vêm do mesmo CreateProcess.
-    throw [PocIdentityException]::new("[$Label] PID $($p.Id) não corresponde ao handle devolvido por CreateProcess")
-  }
-  $rec = [pscustomobject]@{
-    Label = $Label; Process = $p; Pid = $p.Id
-    CreationTime = [PocNative]::GetCreationTime($handle)
-    ImagePath = Get-NormalizedPath ([PocNative]::GetImagePath($handle))
-    ExpectedPath = $path
-  }
-  if ($rec.ImagePath -ne $path) {
-    # Não deveria acontecer: é o processo que acabamos de criar.
-    throw [PocIdentityException]::new("[$Label] imagem inesperada: '$($rec.ImagePath)' (esperado '$path')")
-  }
   $script:OwnedImage["$($rec.Pid)/$($rec.CreationTime)"] = $rec.ImagePath
   Write-PocLog INFO "[$Label] iniciado: PID $($rec.Pid), criação $([DateTime]::FromFileTimeUtc($rec.CreationTime).ToString('o'))"
   $rec

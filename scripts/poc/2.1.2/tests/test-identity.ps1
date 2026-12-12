@@ -70,6 +70,20 @@ function Start-Fake([string]$Label, [string]$Title, [string[]]$Extra = @(), [int
   $owned.Add($o); $o
 }
 function Get-CloseLog($o) { if (Test-Path -LiteralPath $o.Log) { @(Get-Content -LiteralPath $o.Log) } else { @() } }
+# Classificação de uma PocZOrderException no teste de ordem Z: INCONCLUSIVO quando
+# uma janela de outro aplicativo (fora dos processos de teste) cobre a área e a
+# ativação foi recusada; caso contrário, a própria falha de ordem Z é propagada.
+# PIDs de teste: somente dos itens que possuem a propriedade Pid (o registro
+# 'sem-evidencia' não a possui; com StrictMode, ler $_.Pid nele lança
+# PropertyNotFoundException e encobre o resultado).
+function Resolve-ZOrderFailure([PocZOrderException]$Exception, $Owned) {
+  $testPids = @($Owned | Where-Object { $_.PSObject.Properties['Pid'] } | ForEach-Object { $_.Pid })
+  $att = @($Exception.Data['attempts'])
+  $foreign = @($att | ForEach-Object { $_.obstructions } | Where-Object { $_ -and $testPids -notcontains $_.Pid } | ForEach-Object { $_.Pid } | Sort-Object -Unique)
+  if ($foreign.Count -and (($att | ForEach-Object { $_.reasons }) -join ' ') -like '*ativação*recusada*') { throw "INCONCLUSIVO: janela de outro aplicativo (PID $($foreign -join ', ')) cobre a área de teste e a ativação foi recusada" }
+  throw $Exception
+}
+
 function Copy-Record($o, [hashtable]$Override) {
   $c = [pscustomobject]@{ Label = $o.Label; Process = $o.Process; Pid = $o.Pid; CreationTime = $o.CreationTime; ImagePath = $o.ImagePath; ExpectedPath = $o.ExpectedPath }
   foreach ($k in $Override.Keys) { $c.$k = $Override[$k] }
@@ -412,6 +426,73 @@ public static SafeProcessHandle OpenQueryOnly(int pid) {
     Assert-True $stubborn.Process.HasExited 'encerrado'
   }
 
+  Write-Host 'Start-OwnedProcess: descarte do objeto Process em falha antes da entrega (2.1.2, revisão dirigida, achado 2)'
+  # O gancho recebe o Process já associado; guarda o SafeHandle dele (para verificar
+  # o Dispose) e abre um handle próprio de consulta (impede a reutilização do PID).
+  Invoke-TestCase 'falha antes de retomar o processo suspenso: Process descartado e processo encerrado pelo handle de CreateProcess' {
+    $script:hookState = $null
+    $hook = { param($stage, $proc)
+      if ($stage -eq 'antes-de-retomar') {
+        $script:hookState = [pscustomobject]@{ Handle = $proc.SafeHandle; Query = [PocNative]::OpenForQuery($proc.Id) }
+        throw 'falha injetada antes de retomar'
+      } }
+    try {
+      [void](Assert-Throws { Start-OwnedProcess -FilePath $ps -NoWindow -Label 'descarte-antes' -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 60') -TestHook $hook } ([Exception]) 'falha injetada antes de retomar' 'exceção propagada')
+      Assert-True ($null -ne $script:hookState) 'pré-condição: gancho chamado com o Process associado'
+      Assert-True $script:hookState.Handle.IsClosed 'handle do objeto Process fechado (Dispose)'
+      $d = [DateTime]::UtcNow.AddSeconds(5)
+      while ([PocNative]::IsRunning($script:hookState.Query) -and [DateTime]::UtcNow -lt $d) { Start-Sleep -Milliseconds 100 }
+      Assert-True (-not [PocNative]::IsRunning($script:hookState.Query)) 'processo suspenso encerrado (comportamento anterior preservado)'
+    } finally { if ($script:hookState) { $script:hookState.Query.Dispose() } }
+  }
+  Invoke-TestCase 'falha depois de retomar e antes de devolver o registro: processo encerrado pelo handle de CreateProcess, término aguardado, handles liberados' {
+    $script:hookState = $null
+    $hook = { param($stage, $proc, $created)
+      if ($stage -eq 'depois-de-retomar') {
+        $q = [PocNative]::OpenForQuery($proc.Id)
+        $script:hookState = [pscustomobject]@{ Handle = $proc.SafeHandle; Created = $created; Query = $q; Pid = $proc.Id; RunningAtHook = [PocNative]::IsRunning($q) }
+        throw 'falha injetada depois de retomar'
+      } }
+    try {
+      [void](Assert-Throws { Start-OwnedProcess -FilePath $ps -NoWindow -Label 'descarte-depois' -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 60') -TestHook $hook } ([Exception]) 'falha injetada depois de retomar' 'exceção original propagada')
+      Assert-True ($null -ne $script:hookState) 'pré-condição: gancho chamado com o Process associado'
+      Assert-True $script:hookState.RunningAtHook 'pré-condição: processo retomado e em execução no momento da falha'
+      # Sem espera no teste: o término já foi aguardado antes de a exceção ser propagada.
+      Assert-True (-not [PocNative]::IsRunning($script:hookState.Query)) 'processo encerrado antes de a falha ser propagada'
+      Assert-True $script:hookState.Handle.IsClosed 'handle do objeto Process fechado (Dispose)'
+      Assert-True $script:hookState.Created.Process.IsClosed 'handle de processo de CreateProcess fechado'
+      Assert-True $script:hookState.Created.Thread.IsClosed 'handle de thread de CreateProcess fechado'
+      $log = [IO.File]::ReadAllText((Join-Path $work 'test.log'))
+      Assert-True $log.Contains("[descarte-depois] processo retomado PID $($script:hookState.Pid) encerrado pelo handle de CreateProcess") 'encerramento registrado no log'
+    } finally {
+      if ($script:hookState) {
+        # Limpeza do processo de teste: o handle de consulta impede a reutilização do PID.
+        if ([PocNative]::IsRunning($script:hookState.Query)) {
+          $k = [Diagnostics.Process]::GetProcessById($script:hookState.Pid)
+          if ([PocNative]::GetCreationTime($k.SafeHandle) -eq [PocNative]::GetCreationTime($script:hookState.Query)) { $k.Kill(); [void]$k.WaitForExit(5000) }
+          $k.Dispose()
+        }
+        $script:hookState.Query.Dispose()
+      }
+    }
+  }
+
+  Invoke-TestCase 'falha depois de retomar com o processo já terminado: falha original propagada, sem ERRO de encerramento' {
+    $script:hookState = $null
+    $hook = { param($stage, $proc, $created)
+      if ($stage -eq 'depois-de-retomar') {
+        $script:hookState = [pscustomobject]@{ Created = $created; Pid = $proc.Id; ExitedAtHook = [PocNative]::WaitCreatedExit($created, 15000) }
+        throw 'falha injetada depois do término'
+      } }
+    [void](Assert-Throws { Start-OwnedProcess -FilePath $ps -NoWindow -Label 'descarte-terminado' -ArgumentList @('-NoProfile', '-Command', 'exit 0') -TestHook $hook } ([Exception]) 'falha injetada depois do término' 'exceção original propagada')
+    Assert-True ($null -ne $script:hookState) 'pré-condição: gancho chamado'
+    if (-not $script:hookState.ExitedAtHook) { throw 'INCONCLUSIVO: o processo artificial não terminou sozinho em 15 s' }
+    Assert-True ($script:hookState.Created.Process.IsClosed -and $script:hookState.Created.Thread.IsClosed) 'handles de CreateProcess fechados'
+    $log = [IO.File]::ReadAllText((Join-Path $work 'test.log'))
+    Assert-True $log.Contains("[descarte-terminado] processo retomado PID $($script:hookState.Pid) já havia terminado") 'término reconhecido pela espera'
+    Assert-True (-not $log.Contains("ERRO [descarte-terminado]")) 'sem ERRO de encerramento'
+  }
+
   Write-Host 'Ordem Z'
   # Geometria do cenário E deslocada para a metade direita da tela: o teste não
   # move nem cobre janelas do usuário que estejam à esquerda.
@@ -429,6 +510,34 @@ public static SafeProcessHandle OpenQueryOnly(int pid) {
     $z = Test-ZOrder $stack
     if (-not $z.Ok) { throw "INCONCLUSIVO: pilha artificial não está em disposição válida antes do teste: $($z.Reasons -join ' | ')" }
   }
+  Invoke-TestCase 'PocZOrderException simulada com item sem Pid em $owned -> INCONCLUSIVO ou a falha de ordem Z, nunca PropertyNotFoundException' {
+    Assert-True (@($owned | Where-Object { -not $_.PSObject.Properties['Pid'] }).Count -ge 1) "pré-condição: `$owned contém item sem Pid ('sem-evidencia')"
+    $refused = "ativação de 'Z topo' recusada pelo Windows (regras de primeiro plano)"
+    # Obstrução: PID do próprio executor de testes (não está em $owned) ou de um processo de teste. Nenhum processo é tocado.
+    function New-SimulatedZOrderException([long]$ObstructionPid, [string[]]$Reasons) {
+      $ex = [PocZOrderException]::new('ordem Z planejada não confirmada após 3 tentativas (simulada)')
+      $ex.Data['attempts'] = @([pscustomobject]@{ attempt = 1; ok = $false; activated = $false; reasons = $Reasons
+          obstructions = @([pscustomobject]@{ Hwnd = 0x1234; Pid = $ObstructionPid; ClassName = 'Simulada'; ExStyle = 0 }) })
+      $ex
+    }
+    # Mesmo caminho do teste de ordem Z: catch [PocZOrderException] -> Resolve-ZOrderFailure com o $owned real.
+    function Invoke-Simulated($ex) { try { throw $ex } catch [PocZOrderException] { Resolve-ZOrderFailure $_.Exception $owned } }
+    $cases = @(
+      @{ Name = 'outro aplicativo + ativação recusada'; Pid = $PID; Reasons = @('obstrução', $refused); Expect = 'INCONCLUSIVO' }
+      @{ Name = 'obstrução de processo de teste + ativação recusada'; Pid = $zMain.Pid; Reasons = @('obstrução', $refused); Expect = 'ZOrder' }
+      @{ Name = 'outro aplicativo sem ativação recusada'; Pid = $PID; Reasons = @('obstrução'); Expect = 'ZOrder' }
+    )
+    foreach ($c in $cases) {
+      $ex = Assert-Throws { Invoke-Simulated (New-SimulatedZOrderException $c.Pid $c.Reasons) } ([Exception]) '' $c.Name
+      Assert-True (-not ($ex -is [Management.Automation.PropertyNotFoundException])) "$($c.Name): PropertyNotFoundException ($($ex.Message))"
+      if ($c.Expect -eq 'INCONCLUSIVO') {
+        Assert-True ($ex.Message -like "INCONCLUSIVO:*PID $PID*") "$($c.Name): mensagem $($ex.GetType().Name): $($ex.Message)"
+      } else {
+        Assert-True ($ex -is [PocZOrderException]) "$($c.Name): esperado PocZOrderException, obtido $($ex.GetType().Name): $($ex.Message)"
+        Assert-True ($ex.Message -like '*simulada*') "$($c.Name): a própria falha simulada é propagada ($($ex.Message))"
+      }
+    }
+  }
   Invoke-TestCase 'ordem Z solicitada e confirmada (cenário válido)' {
     # Começa invertida (topo < fundo < principal), com posicionamento relativo:
     # HWND_TOP pode ser recusado conforme a janela em primeiro plano.
@@ -440,11 +549,7 @@ public static SafeProcessHandle OpenQueryOnly(int pid) {
     catch [PocZOrderException] {
       # Janela de um aplicativo do usuário (fora dos processos de teste) cobrindo a
       # área, com a ativação recusada: o ambiente impede a verificação positiva.
-      $testPids = @($owned | ForEach-Object { $_.Pid })
-      $att = @($_.Exception.Data['attempts'])
-      $foreign = @($att | ForEach-Object { $_.obstructions } | Where-Object { $_ -and $testPids -notcontains $_.Pid } | ForEach-Object { $_.Pid } | Sort-Object -Unique)
-      if ($foreign.Count -and (($att | ForEach-Object { $_.reasons }) -join ' ') -like '*ativação*recusada*') { throw "INCONCLUSIVO: janela de outro aplicativo (PID $($foreign -join ', ')) cobre a área de teste e a ativação foi recusada" }
-      throw
+      Resolve-ZOrderFailure $_.Exception $owned
     }
     Assert-True $a[-1].ok 'confirmada'; Assert-True ($a.Count -le 3) 'no máximo 3 tentativas'
     $z = Test-ZOrder $stack

@@ -156,9 +156,12 @@ function Wait-Warmup([string]$Name, $App) {
   coleta (Watch-OwnedCollection): app em execução e, quando houver $Stack, a
   ordem Z. O resultado vem de Resolve-MeasurementReport: só um relatório desta
   coleta (token), coerente com o código de saída, é aceito.
+  stdout e stderr do coletor vão para <cenário>.measure.console.txt (criado pelo
+  executor): o coletor nunca recebe os handles de saída do executor e os erros
+  anteriores à abertura de <cenário>.measure.log ficam preservados.
 #>
 function Invoke-Measurement([string]$Name, $App, [object[]]$Stack, $Result) {
-  $files = @('csv', 'summary.csv', 'status.json', 'measure.log' | ForEach-Object { Join-Path $RunDir "$Name.$_" })
+  $files = @('csv', 'summary.csv', 'status.json', 'measure.log', 'measure.console.txt' | ForEach-Object { Join-Path $RunDir "$Name.$_" })
   $existing = @($files | Where-Object { Test-Path -LiteralPath $_ })
   if ($existing.Count) { throw "arquivos do cenário $Name já existem antes da coleta: $(@($existing | ForEach-Object { Split-Path $_ -Leaf }) -join ', ')" }
   $token = [guid]::NewGuid().ToString('N')
@@ -174,7 +177,7 @@ function Invoke-Measurement([string]$Name, $App, [object[]]$Stack, $Result) {
     Write-PocLog INFO "$Name ordem Z confirmada imediatamente antes da coleta"
   }
   Write-PocLog INFO "$Name coleta ${DurationSec}s (intervalo ${IntervalSec}s)"
-  $m = Start-OwnedProcess -FilePath $PowerShellExe -ArgumentList ([string[]]$argList) -Label "measure-$Name"
+  $m = Start-OwnedProcess -FilePath $PowerShellExe -ArgumentList ([string[]]$argList) -Label "measure-$Name" -OutputPath $files[4]
   Add-Owned $m $Name
   $checkMs = [int][math]::Min(5000, [math]::Max(1000, $DurationSec * 500))
   $w = Watch-OwnedCollection -Collector $m -App $App -Stack $Stack -TimeoutSec ($DurationSec + 180) -CheckIntervalMs $checkMs
