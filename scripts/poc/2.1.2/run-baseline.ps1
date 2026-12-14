@@ -46,10 +46,28 @@
   Limpeza final (v3.2): depois dos cenários, todos os processos próprios são
   verificados (identidade antes de qualquer ação) e o resultado de cada um é
   registrado em run-status.json (finalCleanup). Falha de identidade nessa
-  passagem = 3; falha de encerramento ou processo remanescente = 1. O código
+  passagem = 3; falha de encerramento ou processo remanescente = 1. Entram
+  também os processos cuja criação falhou sem término confirmado
+  (Get-UnconfirmedTermination; finalCleanup.registration). O código
   final é o mais grave entre o da coleta e o da limpeza (3 > 1 > 2 > 0). O
   status de cada cenário continua sendo o da coleta; o da execução completa
   fica em executionStatus.
+
+  Finalização (2.1.2, bloqueante da revisão): o resumo consolidado e os logs
+  finais acontecem ANTES de run-status.json; uma falha neles (ex.: run.log
+  bloqueado) entra em reportingFailures com o motivo, resulta em
+  reportingExitCode 1 e não impede a gravação do relatório. O código final é
+  calculado uma única vez (3 > 1 > 2 > 0 entre coleta, limpeza final e
+  finalização) e é o mesmo em run-status.json.exitCode e no exit; depois da
+  gravação do relatório nada o altera. Se a gravação de run-status.json falhar:
+  mensagem no stderr e código 1 (ou o mais grave já calculado), nunca 0.
+
+  Gravação atômica (2.1.2, bloqueante da revisão do Codex): run-status.json e
+  summary.csv são gravados num temporário no mesmo diretório (<nome>.tmp), com
+  Flush e fechamento explícitos, relidos e validados, e só então publicados por
+  File.Move/File.Replace (Publish-FinalReport). Uma falha em qualquer passo,
+  inclusive na escrita dos últimos bytes, remove o temporário e nunca deixa o
+  arquivo final parcial.
 
 .EXAMPLE
   .\run-baseline.ps1 -OutDir .\resultados
@@ -211,6 +229,13 @@ function Invoke-Measurement([string]$Name, $App, [object[]]$Stack, $Result) {
 # (percorridos na limpeza final).
 $script:Owned = New-Object System.Collections.Generic.List[object]
 function Add-Owned($Record, [string]$Scenario) { $script:Owned.Add([pscustomobject]@{ Record = $Record; Scenario = $Scenario }) }
+# Processos cuja criação falhou sem término confirmado (Get-UnconfirmedTermination):
+# entram na lista uma única vez, associados ao cenário em que surgiram.
+function Add-UnconfirmedOwned([string]$Scenario) {
+  foreach ($u in @(Get-UnconfirmedTermination)) {
+    if (-not @($script:Owned | Where-Object { [object]::ReferenceEquals($_.Record, $u) }).Count) { Add-Owned $u $Scenario }
+  }
+}
 $results = New-Object System.Collections.Generic.List[object]
 $aborted = $null
 
@@ -272,6 +297,7 @@ foreach ($sc in $Scenarios) {
     $res.status = 'Falha'; $res.reasons.Add([string]$_.Exception.Message)
     Write-PocLog ERRO "ERRO em ${sc}: $($_.Exception.Message)"
   } finally {
+    Add-UnconfirmedOwned $sc
     foreach ($pair in @(@($app, $MainTitle), @($bd, $BackdropTitle))) {
       if ($null -eq $pair[0]) { continue }
       try { $res.cleanup += Stop-OwnedProcess -Owner $pair[0] -MainTitle $pair[1] }
@@ -296,6 +322,9 @@ foreach ($sc in $Scenarios) {
     'falha'                      encerramento falhou ou o processo continua ativo;
     'falha de identidade'        identidade não confirmada (antes ou depois).
   Uma falha de identidade resulta em código 3; uma falha, em 1 (ver abaixo).
+  Registros de Get-UnconfirmedTermination (criação falhou e o término não foi
+  confirmado) passam por Resolve-UnconfirmedTermination, com os mesmos
+  resultados; o motivo do registro fica em finalCleanup.registration.
 #>
 function Get-CleanupState($Record) {
   # Get-OwnedProcessState já converte falhas de consulta em Unconfirmed; uma
@@ -304,24 +333,33 @@ function Get-CleanupState($Record) {
   catch { [pscustomobject]@{ State = 'Unconfirmed'; Reason = "estado não pôde ser verificado: $($_.Exception.Message)" } }
 }
 $finalCleanup = New-Object System.Collections.Generic.List[object]
+Add-UnconfirmedOwned $null   # salvaguarda: nenhum registro pendente fica de fora
 foreach ($o in $script:Owned) {
   $rec = $o.Record
-  $entry = [ordered]@{ label = $rec.Label; scenario = $o.Scenario; pid = $rec.Pid; creationTime = $rec.CreationTime; result = $null; reason = $null }
-  $state = Get-CleanupState $rec
-  if ($state.State -eq 'Unconfirmed') { $entry.result = 'falha de identidade'; $entry.reason = "nenhuma ação executada: $($state.Reason)" }
-  elseif ($state.State -eq 'Exited') { $entry.result = 'já encerrado'; $entry.reason = $state.Reason }
-  else {
-    $stopError = $null; $method = $null
-    try { $method = (Stop-OwnedProcess -Owner $rec).method }
-    catch [PocIdentityException] { $entry.result = 'falha de identidade'; $entry.reason = $_.Exception.Message }
-    catch { $stopError = [string]$_.Exception.Message }
-    if ($null -eq $entry.result) {
-      # Só é "encerrado" quando o estado confirmado depois da ação é Exited.
-      $after = Get-CleanupState $rec
-      if ($after.State -eq 'Unconfirmed') { $entry.result = 'falha de identidade'; $entry.reason = (@($stopError, $after.Reason) | Where-Object { $_ }) -join '; ' }
-      elseif ($stopError) { $entry.result = 'falha'; $entry.reason = $stopError }
-      elseif ($after.State -eq 'Exited') { $entry.result = 'encerrado na limpeza final'; $entry.reason = "método: $method" }
-      else { $entry.result = 'falha'; $entry.reason = "processo $($rec.Pid) continua em execução após a limpeza final (método: $method)" }
+  $entry = [ordered]@{ label = $rec.Label; scenario = $o.Scenario; pid = $rec.Pid; creationTime = $rec.CreationTime; image = $rec.ImagePath; registration = $null; result = $null; reason = $null }
+  if ($rec.PSObject.Properties['TerminationUnconfirmed']) {
+    # Criação falhou sem término confirmado (Stop-CreatedProcess): identidade
+    # verificada pelo handle de CreateProcess antes de qualquer ação.
+    $entry.registration = "término não confirmado na criação ($($rec.Stage)): $($rec.Reason)"
+    $r = try { Resolve-UnconfirmedTermination $rec } catch { [pscustomobject]@{ result = 'falha de identidade'; reason = "limpeza não pôde ser verificada: $($_.Exception.Message)" } }
+    $entry.result = $r.result; $entry.reason = $r.reason
+  } else {
+    $state = Get-CleanupState $rec
+    if ($state.State -eq 'Unconfirmed') { $entry.result = 'falha de identidade'; $entry.reason = "nenhuma ação executada: $($state.Reason)" }
+    elseif ($state.State -eq 'Exited') { $entry.result = 'já encerrado'; $entry.reason = $state.Reason }
+    else {
+      $stopError = $null; $method = $null
+      try { $method = (Stop-OwnedProcess -Owner $rec).method }
+      catch [PocIdentityException] { $entry.result = 'falha de identidade'; $entry.reason = $_.Exception.Message }
+      catch { $stopError = [string]$_.Exception.Message }
+      if ($null -eq $entry.result) {
+        # Só é "encerrado" quando o estado confirmado depois da ação é Exited.
+        $after = Get-CleanupState $rec
+        if ($after.State -eq 'Unconfirmed') { $entry.result = 'falha de identidade'; $entry.reason = (@($stopError, $after.Reason) | Where-Object { $_ }) -join '; ' }
+        elseif ($stopError) { $entry.result = 'falha'; $entry.reason = $stopError }
+        elseif ($after.State -eq 'Exited') { $entry.result = 'encerrado na limpeza final'; $entry.reason = "método: $method" }
+        else { $entry.result = 'falha'; $entry.reason = "processo $($rec.Pid) continua em execução após a limpeza final (método: $method)" }
+      }
     }
   }
   $finalCleanup.Add([pscustomobject]$entry)
@@ -329,46 +367,158 @@ foreach ($o in $script:Owned) {
   Write-PocLog $level "limpeza final de $($entry.label) (cenário $($entry.scenario), PID $($entry.pid)): $($entry.result)$(if ($entry.reason) { " - $($entry.reason)" })"
 }
 
-# Código da COLETA (status dos cenários; inalterado em relação à v3.1).
+<#
+  Finalização (2.1.2, bloqueante da revisão do relatório final). Ordem fixa:
+    1. códigos da coleta e da limpeza final (cálculo puro, sem log);
+    2. resumo consolidado e logs finais: uma falha (ex.: run.log bloqueado) é
+       registrada em reportingFailures e resulta em reportingExitCode 1, sem
+       interromper a finalização;
+    3. código final ($exitCode) calculado UMA vez, o mais grave entre coleta,
+       limpeza final e finalização (3 > 1 > 2 > 0, nunca rebaixa);
+    4. run-status.json publicado atomicamente com esse código (Publish-FinalReport);
+    5. exit com esse mesmo código. Entre 4 e 5 nada pode alterá-lo.
+  Se a publicação de 4 falhar (escrita, releitura, validação ou substituição),
+  não há relatório: a falha vai para o stderr e o processo sai com o mais grave
+  entre $exitCode e 1 (nunca 0).
+#>
+$severity = @{ 0 = 0; 2 = 1; 1 = 2; 3 = 3 }
+function Join-ExitCode([int]$A, [int]$B) { if ($severity[$B] -gt $severity[$A]) { $B } else { $A } }
+$statusNames = @{ 0 = 'Sucesso'; 2 = 'Incompleto'; 1 = 'Falha'; 3 = 'Falha de identidade' }
+
+# 1. Código da COLETA (status dos cenários; inalterado em relação à v3.1).
 $statuses = @($results | ForEach-Object { $_.status })
 $executed = @($statuses | Where-Object { $_ -ne 'Ignorado' })
 $unexpected = @($statuses | Where-Object { $_ -notin 'Sucesso', 'Incompleto', 'Falha', 'Cancelado', 'Ignorado', 'Não executado' })
+$noneExecuted = $false
 $collectionExitCode = if ($aborted) { 3 }
             elseif ($unexpected.Count -or $statuses -contains 'Falha' -or $statuses -contains 'Cancelado' -or $statuses -contains 'Não executado') { 1 }
-            elseif (-not $executed.Count) { Write-PocLog ERRO 'nenhum cenário executado'; 1 }
+            elseif (-not $executed.Count) { $noneExecuted = $true; 1 }
             elseif ($statuses -contains 'Incompleto') { 2 }
             else { 0 }
 # Código da limpeza final.
 $cleanupResults = @($finalCleanup | ForEach-Object { $_.result })
 $cleanupExitCode = if ($cleanupResults -contains 'falha de identidade') { 3 } elseif ($cleanupResults -contains 'falha') { 1 } else { 0 }
-# Código da EXECUÇÃO: o mais grave dos dois, na prioridade 3 > 1 > 2 > 0 (nunca rebaixa).
-$severity = @{ 0 = 0; 2 = 1; 1 = 2; 3 = 3 }
-$exitCode = if ($severity[$cleanupExitCode] -gt $severity[$collectionExitCode]) { $cleanupExitCode } else { $collectionExitCode }
-$executionStatus = @{ 0 = 'Sucesso'; 2 = 'Incompleto'; 1 = 'Falha'; 3 = 'Falha de identidade' }[$exitCode]
-if ($exitCode -ne $collectionExitCode) { Write-PocLog ERRO "limpeza final: código da execução $exitCode ($executionStatus); código da coleta $collectionExitCode" }
+# Coleta + limpeza final (antes da finalização).
+$runExitCode = Join-ExitCode $collectionExitCode $cleanupExitCode
 
-# "status" de cada cenário = resultado da COLETA (dados preservados);
-# executionStatus/exitCode = resultado da EXECUÇÃO completa, inclusive a limpeza final.
-[ordered]@{
-  runId = $runId; exitCode = $exitCode; executionStatus = $executionStatus
-  collectionExitCode = $collectionExitCode; cleanupExitCode = $cleanupExitCode
-  aborted = $aborted; scenarios = $results; finalCleanup = $finalCleanup
-} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $RunDir 'run-status.json') -Encoding UTF8
+# 2. Resumo consolidado e logs finais. Uma falha nunca interrompe a
+# finalização: vai para reportingFailures (e para o stderr).
+$reportingFailures = New-Object System.Collections.Generic.List[string]
+# Mensagem em uma linha: as do Windows terminam com quebra de linha.
+function Get-InnerMessage($ErrorRecord) { $e = $ErrorRecord.Exception; if ($e.InnerException) { $e = $e.InnerException }; ($e.Message -replace '\s*[\r\n]+\s*', ' ').Trim() }
+
+<#
+  Publicação atômica de um relatório final (2.1.2, bloqueante da revisão do
+  Codex). Antes, Set-Content podia falhar só no fechamento do fluxo, fora do
+  try: o executor saía com o código da coleta e o arquivo ficava vazio ou
+  truncado. Agora, tudo dentro do try do chamador:
+    1. grava <nome>.tmp no MESMO diretório (mesmo volume), com Write, Flush até
+       o disco (Flush($true)) e fechamento (Dispose) explícitos: qualquer falha
+       de escrita, inclusive dos últimos bytes, vira exceção aqui;
+    2. relê o temporário: os bytes precisam ser idênticos aos gravados e
+       $Validate (opcional) recebe o texto relido e lança se ele for inválido;
+    3. publica com substituição atômica: File.Move (destino ausente, o caso
+       normal num diretório de execução novo) ou File.Replace (destino presente).
+  Em qualquer falha: o temporário é removido se possível e uma exceção com o
+  motivo é lançada; <nome> nunca recebe conteúdo parcial. O nome do temporário
+  é fixo porque o diretório da execução é exclusivo (criado novo).
+#>
+function Publish-FinalReport([string]$Name, [string]$Text, [Text.Encoding]$Encoding, [scriptblock]$Validate) {
+  $path = Join-Path $RunDir $Name
+  $tmp = "$path.tmp"
+  try {
+    [byte[]]$bytes = @($Encoding.GetPreamble()) + @($Encoding.GetBytes($Text))
+    $fs = [IO.FileStream]::new($tmp, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+    try { $fs.Write($bytes, 0, $bytes.Length); $fs.Flush($true) }
+    catch {
+      # Dispose repetiria o Flush que falhou; a falha original é a relevante.
+      try { $fs.Dispose() } catch { }
+      throw
+    }
+    $fs.Dispose()
+    $back = [IO.File]::ReadAllBytes($tmp)
+    if ([Convert]::ToBase64String($back) -cne [Convert]::ToBase64String($bytes)) { throw "conteúdo relido de $Name.tmp difere do gravado ($($back.Length) de $($bytes.Length) bytes)" }
+    if ($Validate) { & $Validate ([IO.File]::ReadAllText($tmp, $Encoding)) }
+    if ([IO.File]::Exists($path)) { [IO.File]::Replace($tmp, $path, $null) } else { [IO.File]::Move($tmp, $path) }
+  } catch {
+    $why = Get-InnerMessage $_
+    if (Test-Path -LiteralPath $tmp) {
+      try { [IO.File]::Delete($tmp) } catch { $why += "; temporário $Name.tmp não removido: $(Get-InnerMessage $_)" }
+    }
+    throw $why
+  }
+}
+function Write-FinalLog([string]$Level, [string]$Message) {
+  try { Write-PocLog $Level $Message }
+  catch {
+    $why = Get-InnerMessage $_
+    $reportingFailures.Add("falha ao gravar o log final: $why")
+    Write-PocStderr ('[{0}] {1} {2} (falha ao gravar o log final: {3})' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff'), $Level, $Message, $why)
+  }
+}
 
 # Resumo consolidado (um cabeçalho, linhas de todos os cenários coletados).
 # A primeira coluna traz o status do cenário: dados parciais de cenários sem
 # Sucesso continuam disponíveis, mas nunca aparecem como resultado aprovado.
-$statusOf = @{}; foreach ($r in $results) { $statusOf[$r.scenario] = $r.status }
-$sumFiles = @($Scenarios | ForEach-Object { [pscustomobject]@{ name = $_; path = (Join-Path $RunDir "$_.summary.csv") } } | Where-Object { Test-Path -LiteralPath $_.path })
-if ($sumFiles.Count) {
-  $all = @('"scenario_status",' + @(Get-Content -LiteralPath $sumFiles[0].path -Encoding UTF8 -TotalCount 1)[0])
-  foreach ($f in $sumFiles) {
-    $prefix = '"' + ([string]$statusOf[$f.name] -replace '"', '""') + '",'
-    $all += @(Get-Content -LiteralPath $f.path -Encoding UTF8 | Select-Object -Skip 1 | ForEach-Object { $prefix + $_ })
+try {
+  $statusOf = @{}; foreach ($r in $results) { $statusOf[$r.scenario] = $r.status }
+  $sumFiles = @($Scenarios | ForEach-Object { [pscustomobject]@{ name = $_; path = (Join-Path $RunDir "$_.summary.csv") } } | Where-Object { Test-Path -LiteralPath $_.path })
+  if ($sumFiles.Count) {
+    $all = @('"scenario_status",' + @(Get-Content -LiteralPath $sumFiles[0].path -Encoding UTF8 -TotalCount 1)[0])
+    foreach ($f in $sumFiles) {
+      $prefix = '"' + ([string]$statusOf[$f.name] -replace '"', '""') + '",'
+      $all += @(Get-Content -LiteralPath $f.path -Encoding UTF8 | Select-Object -Skip 1 | ForEach-Object { $prefix + $_ })
+    }
+    # Mesmo formato de antes (File.WriteAllLines): UTF-8 sem BOM, CRLF após cada linha.
+    Publish-FinalReport 'summary.csv' ((([string[]]$all) -join "`r`n") + "`r`n") ([Text.UTF8Encoding]::new($false)) $null
   }
-  [IO.File]::WriteAllLines((Join-Path $RunDir 'summary.csv'), [string[]]$all, [Text.UTF8Encoding]::new($false))
+} catch {
+  $msg = "resumo consolidado (summary.csv) não gravado: $(Get-InnerMessage $_)"
+  $reportingFailures.Add($msg)
+  Write-FinalLog ERRO $msg
 }
 
-foreach ($r in $results) { Write-PocLog INFO ("{0,-5} {1}{2}" -f $r.scenario, $r.status, $(if ($r.reasons.Count) { ' - ' + ($r.reasons -join ' | ') } else { '' })) }
-Write-PocLog INFO "Fim. Execução: $executionStatus (código de saída $exitCode; coleta: $collectionExitCode; limpeza final: $cleanupExitCode). Resultados em $RunDir"
+if ($noneExecuted) { Write-FinalLog ERRO 'nenhum cenário executado' }
+if ($runExitCode -ne $collectionExitCode) { Write-FinalLog ERRO "limpeza final: código da execução $runExitCode ($($statusNames[$runExitCode])); código da coleta $collectionExitCode" }
+foreach ($r in $results) { Write-FinalLog INFO ("{0,-5} {1}{2}" -f $r.scenario, $r.status, $(if ($r.reasons.Count) { ' - ' + ($r.reasons -join ' | ') } else { '' })) }
+# Código previsto até aqui (falhas anteriores de finalização já contam).
+$pendingExitCode = Join-ExitCode $runExitCode $(if ($reportingFailures.Count) { 1 } else { 0 })
+Write-FinalLog INFO "Fim. Execução: $($statusNames[$pendingExitCode]) (código de saída $pendingExitCode; coleta: $collectionExitCode; limpeza final: $cleanupExitCode). Resultados em $RunDir"
+
+# 3. Código final: calculado uma única vez; única fonte do relatório e do exit.
+$reportingExitCode = if ($reportingFailures.Count) { 1 } else { 0 }
+$exitCode = Join-ExitCode $runExitCode $reportingExitCode
+$executionStatus = $statusNames[$exitCode]
+if ($reportingExitCode) {
+  # O run.log pode não ter recebido as linhas acima: o código final vai para o stderr.
+  Write-PocStderr "finalização com $($reportingFailures.Count) falha(s) (ver reportingFailures em run-status.json); código de saída $exitCode ($executionStatus)"
+}
+
+# 4. Relatório. "status" de cada cenário = resultado da COLETA (dados
+# preservados); executionStatus/exitCode = resultado da EXECUÇÃO completa,
+# inclusive a limpeza final e a finalização. Publicação atômica
+# (Publish-FinalReport): run-status.json só aparece completo, relido e com
+# exitCode/executionStatus iguais ao código final; numa falha, não aparece.
+try {
+  $json = [ordered]@{
+    runId = $runId; exitCode = $exitCode; executionStatus = $executionStatus
+    collectionExitCode = $collectionExitCode; cleanupExitCode = $cleanupExitCode
+    reportingExitCode = $reportingExitCode; reportingFailures = $reportingFailures
+    aborted = $aborted; scenarios = $results; finalCleanup = $finalCleanup
+  } | ConvertTo-Json -Depth 6
+  # Mesmo formato de antes (Set-Content -Encoding UTF8): UTF-8 com BOM e CRLF final.
+  Publish-FinalReport 'run-status.json' ($json + "`r`n") ([Text.UTF8Encoding]::new($true)) {
+    param([string]$Back)
+    $o = $Back | ConvertFrom-Json
+    if ("$($o.exitCode)" -cne "$exitCode" -or [string]$o.executionStatus -cne $executionStatus) {
+      throw "run-status.json relido com exitCode '$($o.exitCode)' e executionStatus '$($o.executionStatus)'; esperado $exitCode ($executionStatus)"
+    }
+  }
+} catch {
+  # Sem relatório publicado: o código nunca pode ser 0 (prioridade 3 > 1 > 2 > 0).
+  $exitCode = Join-ExitCode $exitCode 1
+  Write-PocStderr ('[{0}] ERRO run-status.json não foi gravado: {1}; código de saída {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff'), (Get-InnerMessage $_), $exitCode)
+}
+
+# 5. Nenhuma operação entre a publicação do relatório e o exit.
 exit $exitCode

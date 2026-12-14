@@ -25,6 +25,10 @@
                    execução por até 120 s (coletor remanescente), sem relatório
     early-error    como measure.ps1 com parâmetro inválido: erro em stderr ANTES
                    de qualquer arquivo (inclusive measure.log), código 1
+
+  POC212_FAKE_REPORT_PADDING=N (opcional): o relatório ganha um motivo extra de
+  N caracteres, copiado pelo executor para run-status.json (relatório final
+  maior que o buffer de 4096 bytes do FileStream; testes de gravação atômica).
 #>
 param(
   [Parameter(Mandatory)] [string]$Scenario,
@@ -65,9 +69,11 @@ function Write-ValidData([int]$DropRows = 0, [switch]$DuplicatePid) {
   [IO.File]::WriteAllLines((Join-Path $OutDir "$Scenario.summary.csv"), [string[]]$sl, $enc)
 }
 function Write-Report([string]$Status, [int]$Code, [string]$Token, [string]$Name = $Scenario) {
+  $reasons = @("coletor artificial: $mode")
+  if ([int]$env:POC212_FAKE_REPORT_PADDING -gt 0) { $reasons += 'preenchimento do teste: ' + ('x' * [int]$env:POC212_FAKE_REPORT_PADDING) }
   $json = [ordered]@{
     scenario = $Name; status = $Status; exitCode = $Code; identityFailure = ($Code -eq 3); runToken = $Token
-    reasons = @("coletor artificial: $mode"); expectedSamples = $expected; collectedSamples = $expected
+    reasons = $reasons; expectedSamples = $expected; collectedSamples = $expected
     app = $(if ($AppPid -gt 0) { [ordered]@{ pid = $AppPid; creationTime = $AppCreationTime } } else { $null })
     invalidatedAfterCollection = @{}
   } | ConvertTo-Json -Depth 3

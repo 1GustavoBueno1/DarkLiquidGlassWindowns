@@ -482,6 +482,16 @@ $script:LogPath = $null
 # continuam respondendo.
 $script:OwnedImage = @{}
 
+# Processos próprios cujo término NÃO foi confirmado quando Start-OwnedProcess
+# falhou antes de devolver o registro (ver Stop-CreatedProcess). Cada item
+# mantém aberto o handle de CreateProcess (o PID não pode ser reutilizado) e é
+# entregue à limpeza final (Get-UnconfirmedTermination,
+# Resolve-UnconfirmedTermination).
+$script:UnconfirmedTermination = New-Object System.Collections.Generic.List[object]
+
+# Prazo para confirmar o término depois de TerminateProcess (assíncrono).
+$script:CreatedExitTimeoutMs = 5000
+
 function Set-PocLog([string]$Path) { $script:LogPath = $Path }
 
 function Write-PocLog {
@@ -489,6 +499,24 @@ function Write-PocLog {
   $line = '[{0}] {1} {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff'), $Level, $Message
   Write-Host $line
   if ($script:LogPath) { [IO.File]::AppendAllText($script:LogPath, $line + [Environment]::NewLine, [Text.UTF8Encoding]::new($false)) }
+}
+
+# Escreve diretamente no stderr do processo. Nunca lança (o próprio stderr pode
+# estar fechado).
+function Write-PocStderr([string]$Message) {
+  try { [Console]::Error.WriteLine($Message) } catch { }
+}
+
+# Log usado DENTRO do tratamento de erros: uma falha ao gravar o log (ex.:
+# run.log bloqueado) não pode interromper o descarte de recursos nem substituir
+# a exceção original. A mensagem e a falha secundária vão para o stderr e a
+# falha secundária é suprimida.
+function Write-PocLogSafe([string]$Level, [string]$Message) {
+  try { Write-PocLog $Level $Message }
+  catch {
+    $e = $_.Exception; if ($e.InnerException) { $e = $e.InnerException }
+    Write-PocStderr ('[{0}] {1} {2} (falha ao gravar o log: {3})' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff'), $Level, $Message, $e.Message)
+  }
 }
 
 # Remove caracteres de controle e limita o tamanho: títulos de janelas de outros
@@ -501,22 +529,109 @@ function ConvertTo-SafeText([string]$Text, [int]$Max = 80) {
 
 function Get-NormalizedPath([string]$Path) { [IO.Path]::GetFullPath($Path).TrimEnd('\') }
 
-# Encerra, pelo handle de CreateProcess, um processo próprio cujo registro não
-# chegou a ser devolvido, e aguarda o término. TerminateProcess falha
-# (ERROR_ACCESS_DENIED) se o processo já terminou sozinho: quem decide é a
-# espera. Não lança: quem chama propaga a falha original; uma falha aqui é
-# registrada como ERRO (processo possivelmente remanescente).
+# TerminateProcess pelo handle de CreateProcess. Devolve 0 (aceito) ou o código
+# de erro do Windows. Função separada para que os testes possam simular, no
+# escopo do módulo, um TerminateProcess aceito sem efeito (timeout).
+function Invoke-CreatedTermination([PocCreatedProcess]$Created) { [PocNative]::TerminateCreated($Created) }
+
+function Get-NativeMessage($ErrorRecord) {
+  $e = $ErrorRecord.Exception; if ($e.InnerException) { $e = $e.InnerException }
+  $e.Message
+}
+
+<#
+  Registra um processo próprio cujo término não foi confirmado (D1). Os dados
+  de identidade são lidos do handle de CreateProcess, que fica ABERTO no
+  registro (impede a reutilização do PID). A imagem também é guardada fora do
+  registro ($script:OwnedImage, chave obtida do handle), como em
+  Start-OwnedProcess: o registro é adulterável. Uma leitura que falha deixa o
+  campo nulo; a limpeza final então não confirma a identidade (nunca o
+  contrário). Não lança.
+#>
+function Register-UnconfirmedTermination([PocCreatedProcess]$Created, [string]$Label, [string]$Stage, [string]$Reason) {
+  $creation = $null; $image = $null; $notes = @()
+  try { $creation = [PocNative]::GetCreationTime($Created.Process) } catch { $notes += "horário de criação ilegível: $(Get-NativeMessage $_)" }
+  try { $image = Get-NormalizedPath ([PocNative]::GetImagePath($Created.Process)) } catch { $notes += "imagem ilegível: $(Get-NativeMessage $_)" }
+  if ($null -ne $creation -and $null -ne $image) { $script:OwnedImage["$($Created.Pid)/$creation"] = $image }
+  $rec = [pscustomobject]@{
+    Label = $Label; Pid = $Created.Pid; CreationTime = $creation; ImagePath = $image
+    Reason = (@($Reason) + $notes) -join '; '; Stage = $Stage; RecordedAt = [DateTime]::UtcNow.ToString('o')
+    TerminationUnconfirmed = $true
+    # Mesma forma de um registro de Start-OwnedProcess para Get-OwnedProcessState;
+    # o handle é o de CreateProcess (identidade certa).
+    Process = [pscustomobject]@{ SafeHandle = $Created.Process }
+    Created = $Created
+  }
+  $script:UnconfirmedTermination.Add($rec)
+}
+
+<#
+  Encerra, pelo handle de CreateProcess, um processo próprio cujo registro não
+  chegou a ser devolvido, e aguarda o término (até CreatedExitTimeoutMs).
+  TerminateProcess falha (ERROR_ACCESS_DENIED) se o processo já terminou
+  sozinho: quem decide é a espera. Devolve $true SOMENTE quando o término foi
+  confirmado. Caso contrário (TerminateProcess recusado, prazo esgotado ou
+  falha da espera), o processo é registrado (Register-UnconfirmedTermination)
+  e entregue à limpeza final; quem chama NÃO pode fechar o handle de
+  CreateProcess. Nunca lança: falhas de log vão para o stderr (Write-PocLogSafe).
+#>
 function Stop-CreatedProcess([PocCreatedProcess]$Created, [string]$Label, [bool]$Resumed) {
   $state = if ($Resumed) { 'retomado' } else { 'suspenso' }
+  $err = $null; $reason = $null
   try {
-    $err = [PocNative]::TerminateCreated($Created)
-    if ([PocNative]::WaitCreatedExit($Created, 5000)) {
+    $err = Invoke-CreatedTermination $Created
+    if ([PocNative]::WaitCreatedExit($Created, [uint32]$script:CreatedExitTimeoutMs)) {
       $how = if ($err) { "já havia terminado (TerminateProcess: erro $err); término confirmado" } else { 'encerrado' }
-      Write-PocLog AVISO "[$Label] processo $state PID $($Created.Pid) $how pelo handle de CreateProcess (falha antes de devolver o registro)"
-    } else {
-      Write-PocLog ERRO "[$Label] processo $state PID $($Created.Pid) não terminou em 5 s (TerminateProcess: $(if ($err) { "erro $err" } else { 'aceito' }))"
+      Write-PocLogSafe AVISO "[$Label] processo $state PID $($Created.Pid) $how pelo handle de CreateProcess (falha antes de devolver o registro)"
+      return $true
     }
-  } catch { Write-PocLog ERRO "[$Label] encerramento do processo $state PID $($Created.Pid) falhou: $($_.Exception.Message)" }
+    $tp = if ($err) { "TerminateProcess recusado (erro $err)" } else { 'TerminateProcess aceito' }
+    $reason = "$tp; término não confirmado em $($script:CreatedExitTimeoutMs) ms"
+  } catch {
+    $tp = if ($null -eq $err) { 'TerminateProcess não concluído' } elseif ($err) { "TerminateProcess recusado (erro $err)" } else { 'TerminateProcess aceito' }
+    $reason = "$tp; término não confirmado: falha na espera: $(Get-NativeMessage $_)"
+  }
+  Register-UnconfirmedTermination $Created $Label $state $reason
+  Write-PocLogSafe ERRO "[$Label] processo $state PID $($Created.Pid): $reason; registrado para a limpeza final (handle de CreateProcess mantido aberto)"
+  $false
+}
+
+# Registros de processos sem término confirmado (cópia da lista).
+function Get-UnconfirmedTermination { $script:UnconfirmedTermination.ToArray() }
+
+<#
+  Limpeza final de um registro de Get-UnconfirmedTermination. A identidade é
+  verificada antes de qualquer ação (Get-OwnedProcessState: PID, horário de
+  criação e imagem conferidos contra o handle de CreateProcess mantido no
+  registro), e o handle que será usado precisa ser o mesmo que foi verificado.
+  Resultados (mesmos de run-baseline.ps1):
+    'falha de identidade'        identidade não confirmada: nenhuma ação;
+    'já encerrado'               identidade confirmada, processo encerrado;
+    'encerrado na limpeza final' TerminateProcess agora e Exited CONFIRMADO depois;
+    'falha'                      processo continua em execução.
+  Nunca declara encerrado sem confirmação. Devolve @{ result; reason }.
+#>
+function Resolve-UnconfirmedTermination($Record) {
+  $done = { param($result, $reason) [pscustomobject]@{ result = $result; reason = $reason } }
+  $registered = try { "registrado: $($Record.Reason)" } catch { 'registro sem motivo' }
+  $state = try { Get-OwnedProcessState $Record } catch { New-IdentityState Unconfirmed "estado não pôde ser verificado: $(Get-NativeMessage $_)" }
+  if ($state.State -eq 'Running') {
+    $same = try { [object]::ReferenceEquals($Record.Created.Process, $Record.Process.SafeHandle) } catch { $false }
+    if (-not $same) { $state = New-IdentityState Unconfirmed 'o handle de CreateProcess do registro não é o handle verificado' }
+  }
+  if ($state.State -eq 'Unconfirmed') { return & $done 'falha de identidade' "nenhuma ação executada: $($state.Reason) ($registered)" }
+  if ($state.State -eq 'Exited') { $Record.Created.Dispose(); return & $done 'já encerrado' "$($state.Reason) ($registered)" }
+  # Running, com identidade confirmada imediatamente antes.
+  $err = $null; $why = $null
+  try {
+    $err = Invoke-CreatedTermination $Record.Created
+    [void][PocNative]::WaitCreatedExit($Record.Created, [uint32]$script:CreatedExitTimeoutMs)
+  } catch { $why = "falha na espera: $(Get-NativeMessage $_)" }
+  $tp = if ($null -eq $err) { 'TerminateProcess não concluído' } elseif ($err) { "TerminateProcess recusado (erro $err)" } else { 'TerminateProcess aceito' }
+  $after = try { Get-OwnedProcessState $Record } catch { New-IdentityState Unconfirmed "estado não pôde ser verificado: $(Get-NativeMessage $_)" }
+  if ($after.State -eq 'Unconfirmed') { return & $done 'falha de identidade' "$($after.Reason) depois do encerramento ($tp) ($registered)" }
+  if ($after.State -eq 'Exited') { $Record.Created.Dispose(); return & $done 'encerrado na limpeza final' "método: $tp pelo handle de CreateProcess; término confirmado ($registered)" }
+  & $done 'falha' ("processo $($Record.Pid) continua em execução após a limpeza final ($tp; $($script:CreatedExitTimeoutMs) ms$(if ($why) { "; $why" })) ($registered)")
 }
 
 # Aspas para CreateProcess (regras do CommandLineToArgvW).
@@ -540,10 +655,14 @@ function ConvertTo-CommandLineArg([string]$Arg) {
   handle do Process é conferido contra o de CreateProcess (PID e horário de
   criação) antes de retomar a execução. Daí em diante, a identidade é a mesma
   de antes: o handle mantido pelo Process.
-  Falha antes de devolver o registro (antes ou depois de retomar): o processo
-  é encerrado pelo handle de CreateProcess, o término é aguardado (até 5 s),
-  o objeto Process e os handles de CreateProcess são liberados e a exceção
-  original é propagada. -TestHook (somente testes) é chamado com
+  Falha antes de devolver o registro (antes ou depois de retomar, inclusive no
+  log inicial "iniciado"): o processo é encerrado pelo handle de
+  CreateProcess, o término é aguardado (até 5 s), o objeto Process e os
+  handles de CreateProcess são liberados e a exceção original é propagada com
+  o seu tipo. Sem término confirmado, o handle de processo de CreateProcess
+  fica aberto num registro entregue à limpeza final
+  (Get-UnconfirmedTermination). Falhas de log ou de limpeza nesse tratamento
+  vão para o stderr e são suprimidas. -TestHook (somente testes) é chamado com
   ('antes-de-retomar' | 'depois-de-retomar', Process, PocCreatedProcess) para
   simular falhas.
 #>
@@ -569,7 +688,7 @@ function Start-OwnedProcess {
   # O filho recebe uma duplicata do handle do arquivo; a cópia deste processo é fechada em seguida.
   try { $created = [PocNative]::CreateSuspendedNoInherit($path, $cmdLine, (Split-Path $path), [bool]$NoWindow, $(if ($out) { $out.SafeFileHandle } else { $null })) }
   finally { if ($out) { $out.Dispose() } }
-  $p = $null; $resumed = $false
+  $p = $null; $resumed = $false; $keepCreated = $false
   try {
     $p = [Diagnostics.Process]::GetProcessById($created.Pid)
     $handle = $p.SafeHandle   # aberto agora, com o processo suspenso; o Process o mantém
@@ -593,19 +712,42 @@ function Start-OwnedProcess {
       # Não deveria acontecer: é o processo que acabamos de criar.
       throw [PocIdentityException]::new("[$Label] imagem inesperada: '$($rec.ImagePath)' (esperado '$path')")
     }
+    # O log inicial faz parte da criação (D2): se falhar, o registro não é
+    # devolvido e o processo é encerrado como em qualquer outra falha.
+    Write-PocLog INFO "[$Label] iniciado: PID $($rec.Pid), criação $([DateTime]::FromFileTimeUtc($rec.CreationTime).ToString('o'))"
   } catch {
     # Nenhum registro foi devolvido: ninguém mais pode encerrar este processo nem
     # descartar este Process. Suspenso ou já retomado, o processo é encerrado
     # pelo handle de CreateProcess (identidade certa) e o término é aguardado;
     # os handles são liberados agora, não quando o coletor de lixo finalizar os
-    # objetos. A falha original é propagada.
+    # objetos. Sem término confirmado (D1), o processo fica registrado para a
+    # limpeza final, com o handle de CreateProcess aberto.
+    # D3: nenhuma falha secundária (log, encerramento, Dispose) interrompe estes
+    # passos ou substitui a exceção original: vão para o stderr e são suprimidas.
     $failure = $_
-    Stop-CreatedProcess -Created $created -Label $Label -Resumed $resumed
-    if ($null -ne $p) { $p.Dispose() }
+    Write-PocLogSafe AVISO "[$Label] falha antes de devolver o registro (processo $(if ($resumed) { 'retomado' } else { 'suspenso' })): $(Get-NativeMessage $failure)"
+    try { $keepCreated = -not (Stop-CreatedProcess -Created $created -Label $Label -Resumed $resumed) }
+    catch {
+      # Não deveria acontecer (Stop-CreatedProcess não lança). Conservador: o
+      # término não foi confirmado; o processo é registrado se ainda não estiver.
+      $why = "encerramento falhou de forma inesperada: $(Get-NativeMessage $_)"
+      Write-PocStderr "[$Label] PID $($created.Pid): $why"
+      $keepCreated = $true
+      try {
+        if (-not @($script:UnconfirmedTermination | Where-Object { [object]::ReferenceEquals($_.Created, $created) }).Count) {
+          Register-UnconfirmedTermination $created $Label $(if ($resumed) { 'retomado' } else { 'suspenso' }) $why
+        }
+      } catch { Write-PocStderr "[$Label] registro do PID $($created.Pid) para a limpeza final falhou: $(Get-NativeMessage $_)" }
+    }
+    if ($null -ne $p) {
+      try { $p.Dispose() } catch { Write-PocStderr "[$Label] Dispose do Process falhou: $(Get-NativeMessage $_)" }
+    }
     throw $failure
-  } finally { $created.Dispose() }
+  } finally {
+    # Com término não confirmado, o handle de processo pertence ao registro pendente.
+    if ($keepCreated) { $created.Thread.Dispose() } else { $created.Dispose() }
+  }
   $script:OwnedImage["$($rec.Pid)/$($rec.CreationTime)"] = $rec.ImagePath
-  Write-PocLog INFO "[$Label] iniciado: PID $($rec.Pid), criação $([DateTime]::FromFileTimeUtc($rec.CreationTime).ToString('o'))"
   $rec
 }
 
@@ -1159,7 +1301,8 @@ function Watch-OwnedCollection {
   [pscustomobject]$r
 }
 
-Export-ModuleMember -Function Set-PocLog, Write-PocLog, ConvertTo-SafeText, Start-OwnedProcess, Get-OwnedProcessState, Test-OwnedProcess,
+Export-ModuleMember -Function Set-PocLog, Write-PocLog, Write-PocStderr, ConvertTo-SafeText, Start-OwnedProcess, Get-OwnedProcessState, Test-OwnedProcess,
   Assert-OwnedProcess, Find-OwnedWindow, Test-NoOwnedWindow, Get-WindowIdentityState, Test-WindowIdentity, Assert-WindowIdentity,
   Close-OwnedWindow, Stop-OwnedProcess, Get-ProcessTreePids, Get-DwmPid, Test-ZOrder, Set-VerifiedZOrder, Watch-OwnedCollection,
-  ConvertTo-CommandLineArg, Update-TreeHandle, Get-DepartedIdentity, Close-TreeHandle
+  ConvertTo-CommandLineArg, Update-TreeHandle, Get-DepartedIdentity, Close-TreeHandle,
+  Get-UnconfirmedTermination, Resolve-UnconfirmedTermination

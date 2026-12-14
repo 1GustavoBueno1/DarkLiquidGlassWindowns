@@ -493,6 +493,190 @@ public static SafeProcessHandle OpenQueryOnly(int pid) {
     Assert-True (-not $log.Contains("ERRO [descarte-terminado]")) 'sem ERRO de encerramento'
   }
 
+  Write-Host 'Start-OwnedProcess: término não confirmado, log inicial e exceção original (2.1.2, rodada final, D1-D3)'
+  # Somente processos de teste (powershell.exe iniciados aqui). O gancho abre um
+  # handle próprio de consulta: ele impede a reutilização do PID e permite
+  # verificar e, ao final, encerrar o processo de teste com identidade confirmada.
+  $pocMod = Get-Module PocNative
+  function Stop-HookProcess($State) {
+    if ($null -eq $State -or $null -eq $State.Query) { return }
+    try {
+      if ([PocNative]::IsRunning($State.Query)) {
+        $k = [Diagnostics.Process]::GetProcessById($State.Pid)
+        try { if ([PocNative]::GetCreationTime($k.SafeHandle) -eq [PocNative]::GetCreationTime($State.Query)) { $k.Kill(); [void]$k.WaitForExit(5000) } }
+        finally { $k.Dispose() }
+      }
+    } finally { $State.Query.Dispose() }
+  }
+  # Costura de teste no escopo do módulo: a chamada a TerminateProcess
+  # (Invoke-CreatedTermination) é substituída por uma versão que conta as
+  # chamadas e, no modo 'sem-efeito', é aceita sem encerrar nada (simula
+  # "TerminateProcess aceito, término não confirmado no prazo"). O prazo de
+  # espera é reduzido a 1 s. Os valores originais são restaurados em seguida.
+  function Set-TerminationSeam([ValidateSet('real', 'sem-efeito')] [string]$Mode, [int]$WaitMs) {
+    & $pocMod {
+      param($Mode, $WaitMs)
+      $script:TestSeamSaved = @{
+        Fn = $(try { ${function:Invoke-CreatedTermination} } catch { $null })
+        Wait = (Get-Variable -Scope Script -Name CreatedExitTimeoutMs -ValueOnly -ErrorAction SilentlyContinue)
+      }
+      $script:TestTerminationCalls = 0
+      $script:CreatedExitTimeoutMs = $WaitMs
+      if ($Mode -eq 'sem-efeito') { function script:Invoke-CreatedTermination($Created) { $script:TestTerminationCalls++; 0 } }
+      else { function script:Invoke-CreatedTermination($Created) { $script:TestTerminationCalls++; [PocNative]::TerminateCreated($Created) } }
+    } $Mode $WaitMs
+  }
+  function Reset-TerminationSeam {
+    & $pocMod {
+      if ($script:TestSeamSaved.Fn) { Set-Item function:script:Invoke-CreatedTermination $script:TestSeamSaved.Fn }
+      if ($null -ne $script:TestSeamSaved.Wait) { $script:CreatedExitTimeoutMs = $script:TestSeamSaved.Wait }
+    }
+  }
+  function Get-TerminationCalls { & $pocMod { $script:TestTerminationCalls } }
+  function Get-PendingByLabel([string]$Label) { @(Get-UnconfirmedTermination | Where-Object { $_.Label -eq $Label }) }
+
+  # D1: matriz encerramento (recusado | timeout) x momento (antes | depois de
+  # retomar) x identidade. "com falha de identidade": a falha original injetada
+  # é PocIdentityException (o tipo precisa ser preservado) e o registro
+  # entregue é adulterado (horário de criação) antes da limpeza final, que
+  # então não pode confirmar a identidade e não pode agir.
+  #   recusado: o handle de CreateProcess é trocado por um handle sem
+  #             PROCESS_TERMINATE: o Windows recusa TerminateProcess (erro 5 real);
+  #   timeout:  TerminateProcess "aceito" sem efeito (costura acima, simulado).
+  foreach ($kind in 'recusado', 'timeout') {
+    foreach ($stage in 'antes-de-retomar', 'depois-de-retomar') {
+      foreach ($identity in $false, $true) {
+        $script:d1 = [pscustomobject]@{
+          Kind = $kind; Stage = $stage; Identity = $identity
+          Label = 'd1-{0}-{1}-{2}' -f $kind, $stage.Split('-')[0], $(if ($identity) { 'id' } else { 'ok' })
+          StateName = $(if ($stage -eq 'antes-de-retomar') { 'suspenso' } else { 'retomado' })
+          ReasonLike = $(if ($kind -eq 'recusado') { '*TerminateProcess recusado (erro 5)*término não confirmado*' } else { '*TerminateProcess aceito*término não confirmado*' })
+        }
+        $title = "D1: encerramento $kind, $($script:d1.StateName), $(if ($identity) { 'com' } else { 'sem' }) falha de identidade -> registro estruturado entregue à limpeza final; limpeza: $(if ($identity) { "'falha de identidade' sem ação" } else { "'falha' (processo vivo)" }); nunca declarado encerrado"
+        Invoke-TestCase $title {
+          $c = $script:d1
+          $script:hookState = $null
+          $hook = { param($stage, $proc, $created)
+            if ($stage -ne $script:d1.Stage) { return }
+            $q = [PocNative]::OpenForQuery($proc.Id)
+            $script:hookState = [pscustomobject]@{ Pid = $proc.Id; Query = $q; Creation = [PocNative]::GetCreationTime($q); Handle = $proc.SafeHandle }
+            if ($script:d1.Kind -eq 'recusado') {
+              $orig = $created.Process; $created.Process = [PocNative]::OpenForQuery($proc.Id); $orig.Dispose()
+            }
+            if ($script:d1.Identity) { throw [PocIdentityException]::new("falha de identidade injetada ($($script:d1.Label))") }
+            throw "falha injetada ($($script:d1.Label))"
+          }
+          Set-TerminationSeam $(if ($c.Kind -eq 'timeout') { 'sem-efeito' } else { 'real' }) 1000
+          try {
+            $type = if ($c.Identity) { [PocIdentityException] } else { [Exception] }
+            [void](Assert-Throws { Start-OwnedProcess -FilePath $ps -NoWindow -Label $script:d1.Label -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 120') -TestHook $hook } $type 'injetada' 'exceção original propagada com o tipo preservado')
+            Assert-True ($null -ne $script:hookState) 'pré-condição: gancho chamado'
+            Assert-True ([PocNative]::IsRunning($script:hookState.Query)) 'pré-condição: o processo não terminou (encerramento recusado/sem efeito)'
+            Assert-True $script:hookState.Handle.IsClosed 'objeto Process descartado'
+            $log = [IO.File]::ReadAllText((Join-Path $work 'test.log'))
+            $lines = @($log -split "`r?`n" | Where-Object { $_.Contains("[$($c.Label)]") })
+            Assert-True (@($lines | Where-Object { $_ -match 'encerrado pelo handle|término confirmado' }).Count -eq 0) "nunca declarado encerrado: $($lines -join ' / ')"
+            $u = @(Get-PendingByLabel $c.Label)
+            Assert-Equal 1 $u.Count 'registro estruturado do processo sem término confirmado (antes da correção: inexistente)'
+            Assert-Equal $script:hookState.Pid $u[0].Pid 'PID registrado'
+            Assert-Equal $script:hookState.Creation $u[0].CreationTime 'horário de criação registrado'
+            Assert-Equal ([IO.Path]::GetFullPath($ps)) $u[0].ImagePath 'imagem registrada'
+            Assert-Equal $c.StateName $u[0].Stage 'estado registrado'
+            Assert-True ($u[0].Reason -like $c.ReasonLike) "motivo registrado: $($u[0].Reason)"
+            if ($c.Identity) { $u[0].CreationTime = [long]$u[0].CreationTime + 1 }   # registro adulterado
+            $calls = Get-TerminationCalls
+            $r = Resolve-UnconfirmedTermination $u[0]
+            if ($c.Identity) {
+              Assert-Equal 'falha de identidade' $r.result "limpeza final ($($r.reason))"
+              Assert-True ($r.reason -like '*nenhuma ação*') "motivo: $($r.reason)"
+              Assert-Equal $calls (Get-TerminationCalls) 'nenhuma tentativa de encerramento sobre identidade não confirmada'
+            } else {
+              Assert-Equal 'falha' $r.result "limpeza final ($($r.reason))"
+              Assert-True ($r.reason -like '*continua em execução*') "motivo: $($r.reason)"
+              Assert-Equal ($calls + 1) (Get-TerminationCalls) 'nova tentativa de encerramento pelo handle de CreateProcess'
+            }
+            Assert-True ([PocNative]::IsRunning($script:hookState.Query)) 'processo continua vivo (não declarado encerrado)'
+          } finally { Reset-TerminationSeam; Stop-HookProcess $script:hookState }
+        }
+      }
+    }
+  }
+
+  Invoke-TestCase "D1: término não confirmado na criação, encerrado e CONFIRMADO na limpeza final -> 'encerrado na limpeza final'" {
+    $script:hookState = $null
+    $hook = { param($stage, $proc, $created)
+      if ($stage -ne 'depois-de-retomar') { return }
+      $q = [PocNative]::OpenForQuery($proc.Id)
+      $script:hookState = [pscustomobject]@{ Pid = $proc.Id; Query = $q }
+      throw 'falha injetada (d1-confirmado-na-limpeza)'
+    }
+    Set-TerminationSeam 'sem-efeito' 1000
+    try {
+      [void](Assert-Throws { Start-OwnedProcess -FilePath $ps -NoWindow -Label 'd1-confirmado-na-limpeza' -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 120') -TestHook $hook } ([Exception]) 'falha injetada' 'exceção original')
+      Assert-True ([PocNative]::IsRunning($script:hookState.Query)) 'pré-condição: término não ocorreu na criação'
+      $u = @(Get-PendingByLabel 'd1-confirmado-na-limpeza')
+      Assert-Equal 1 $u.Count 'registro pendente'
+      Reset-TerminationSeam   # TerminateProcess real na limpeza final
+      $r = Resolve-UnconfirmedTermination $u[0]
+      Assert-Equal 'encerrado na limpeza final' $r.result "resultado ($($r.reason))"
+      Assert-True (-not [PocNative]::IsRunning($script:hookState.Query)) 'término confirmado'
+    } finally { Reset-TerminationSeam; Stop-HookProcess $script:hookState }
+  }
+
+  # D2 e D3: test.log bloqueado para escrita pelo gancho depois de retomar; o
+  # stderr do próprio processo de teste é capturado ([Console]::SetError).
+  function Invoke-LockedLogStart([string]$Label, [bool]$ThrowIdentity) {
+    $script:hookState = $null
+    $script:lockMode = $ThrowIdentity
+    $hook = { param($stage, $proc, $created)
+      if ($stage -ne 'depois-de-retomar') { return }
+      $q = [PocNative]::OpenForQuery($proc.Id)
+      $script:hookState = [pscustomobject]@{ Pid = $proc.Id; Query = $q; Handle = $proc.SafeHandle; Created = $created
+        Lock = [IO.FileStream]::new((Join-Path $work 'test.log'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read) }
+      if ($script:lockMode) { throw [PocIdentityException]::new('falha de identidade injetada com test.log bloqueado') }
+    }
+    $sw = New-Object IO.StringWriter
+    $oldErr = [Console]::Error
+    [Console]::SetError($sw)
+    $ex = $null; $returned = $null
+    try { $returned = Start-OwnedProcess -FilePath $ps -NoWindow -Label $Label -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 120') -TestHook $hook }
+    catch { $ex = $_.Exception }
+    finally {
+      [Console]::SetError($oldErr)
+      if ($script:hookState -and $script:hookState.Lock) { $script:hookState.Lock.Dispose() }
+    }
+    [pscustomobject]@{ Exception = $ex; Returned = $returned; Stderr = $sw.ToString(); State = $script:hookState }
+  }
+
+  Invoke-TestCase 'D2: log inicial falha depois de retomar (test.log bloqueado) -> processo encerrado pelo handle de CreateProcess, falha no stderr, exceção propagada, registro não entregue' {
+    $r = Invoke-LockedLogStart 'd2-log-inicial' $false
+    try {
+      Assert-True ($null -ne $r.State) 'pré-condição: gancho chamado'
+      Assert-True ($null -eq $r.Returned) 'registro não entregue'
+      Assert-True ($null -ne $r.Exception) 'exceção propagada'
+      Assert-True ($r.Exception.Message -like '*test.log*') "exceção do log inicial: $($r.Exception.Message)"
+      Assert-True (-not [PocNative]::IsRunning($r.State.Query)) 'processo encerrado antes de a exceção ser propagada (antes da correção: continuava em execução)'
+      Assert-True $r.State.Handle.IsClosed 'objeto Process descartado'
+      Assert-True ($r.State.Created.Process.IsClosed -and $r.State.Created.Thread.IsClosed) 'handles de CreateProcess fechados'
+      Assert-True ($r.Stderr.Contains('[d2-log-inicial]') -and $r.Stderr.Contains('falha antes de devolver o registro')) "falha registrada no stderr: $($r.Stderr)"
+      Assert-True ($r.Stderr.Contains("processo retomado PID $($r.State.Pid) encerrado pelo handle de CreateProcess")) "encerramento registrado no stderr: $($r.Stderr)"
+      Assert-Equal 0 @(Get-PendingByLabel 'd2-log-inicial').Count 'término confirmado: nada pendente'
+    } finally { Stop-HookProcess $r.State }
+  }
+
+  Invoke-TestCase 'D3: PocIdentityException com test.log bloqueado -> tipo original preservado (código 3 no executor), Process descartado, processo encerrado, falha secundária no stderr' {
+    $r = Invoke-LockedLogStart 'd3-identidade' $true
+    try {
+      Assert-True ($null -ne $r.State) 'pré-condição: gancho chamado'
+      Assert-True ($r.Exception -is [PocIdentityException]) "tipo original preservado (antes da correção: MethodInvocationException): $(if ($r.Exception) { $r.Exception.GetType().Name + ': ' + $r.Exception.Message })"
+      Assert-True ($r.Exception.Message -like '*falha de identidade injetada*') "mensagem original: $($r.Exception.Message)"
+      Assert-True $r.State.Handle.IsClosed 'objeto Process descartado (Dispose executado)'
+      Assert-True ($r.State.Created.Process.IsClosed -and $r.State.Created.Thread.IsClosed) 'handles de CreateProcess fechados'
+      Assert-True (-not [PocNative]::IsRunning($r.State.Query)) 'processo encerrado pelo handle de CreateProcess'
+      Assert-True ($r.Stderr.Contains('[d3-identidade]') -and $r.Stderr.Contains('falha ao gravar o log')) "falha secundária registrada no stderr: $($r.Stderr)"
+    } finally { Stop-HookProcess $r.State }
+  }
+
   Write-Host 'Ordem Z'
   # Geometria do cenário E deslocada para a metade direita da tela: o teste não
   # move nem cobre janelas do usuário que estejam à esquerda.

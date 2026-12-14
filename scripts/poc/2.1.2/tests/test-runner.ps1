@@ -88,8 +88,12 @@ Invoke-TestCase 'lista vazia -> 1, nada executado' {
     Assert-Equal 1 (Invoke-Runner $out @('-Scenarios', $s, '-DurationSec', '4', '-WarmupSec', '0')) "código com '$s'"
     Assert-True (-not (Test-Path $out) -or -not @(Get-ChildItem $out).Count) "nenhum diretório de execução com '$s'"
   }
-  # O formatador de erros do PowerShell pode quebrar a mensagem em várias linhas.
-  Assert-True ((Get-Content (Join-Path $work 'runner-output.txt') -Raw) -match 'lista\s+de\s+cen\S+\s+vazia') 'motivo registrado'
+  # O formatador de erros do PowerShell quebra a mensagem na largura do console,
+  # em qualquer coluna (inclusive no meio de "cenários"), conforme o tamanho do
+  # caminho do script. Ele só insere quebras de linha, sem remover caracteres:
+  # retiradas as quebras, o texto original é reconstituído e a mesma expressão
+  # é aplicada.
+  Assert-True (((Get-Content (Join-Path $work 'runner-output.txt') -Raw) -replace '\r?\n', '') -match 'lista\s+de\s+cen\S+\s+vazia') 'motivo registrado'
 }
 Invoke-TestCase 'cenários duplicados -> 1 antes de qualquer execução' {
   $out = Join-Path $work 'duplicados'
@@ -182,7 +186,7 @@ New-Item -ItemType Directory $hooked | Out-Null
 foreach ($f in 'run-baseline.ps1', 'PocMetrics.psm1', 'backdrop.ps1') { Copy-Item (Join-Path $PSScriptRoot "..\$f") $hooked }
 Copy-Item (Join-Path $PSScriptRoot 'fake-measure.ps1') (Join-Path $hooked 'measure.ps1')
 $nat = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\PocNative.psm1'), [Text.Encoding]::UTF8)
-foreach ($fn in 'Start-OwnedProcess', 'Stop-OwnedProcess', 'Watch-OwnedCollection') {
+foreach ($fn in 'Start-OwnedProcess', 'Stop-OwnedProcess', 'Watch-OwnedCollection', 'Write-PocLog') {
   Assert-Equal 1 ([regex]::Matches($nat, "(?m)^function $fn \{")).Count "definição única de $fn"
   $nat = [regex]::Replace($nat, "(?m)^function $fn \{", "function ${fn}Original {")
 }
@@ -210,8 +214,12 @@ function Invoke-HookedRunner([string]$Out, [hashtable]$Env, [string]$Scenarios =
   } finally { foreach ($k in $Env.Keys) { Remove-Item "Env:\$k" -ErrorAction SilentlyContinue } }
   $dir = @(Get-ChildItem $Out -Directory -ErrorAction SilentlyContinue)
   $d = if ($dir.Count -eq 1) { $dir[0].FullName } else { $null }
-  $st = if ($d -and (Test-Path (Join-Path $d 'run-status.json'))) { Get-Content (Join-Path $d 'run-status.json') -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
-  [pscustomobject]@{ code = $code; status = $st; dir = $d }
+  # -PathType Leaf: um teste cria um DIRETÓRIO run-status.json (gravação impedida).
+  # JSON inválido (relatório truncado ou marcador de teste) = nenhum relatório utilizável.
+  $st = if ($d -and (Test-Path (Join-Path $d 'run-status.json') -PathType Leaf)) {
+    try { Get-Content (Join-Path $d 'run-status.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null }
+  } else { $null }
+  [pscustomobject]@{ code = $code; status = $st; dir = $d; stderr = $stderr }
 }
 <#
   Apps deixados em execução pela execução de teste (falhas injetadas). Só são
@@ -325,6 +333,107 @@ Invoke-TestCase 'estado não consultável (WAIT_FAILED) -> falha de identidade, 
 }
 
 <#
+  Falhas na criação do app (POC212_FAKE_CREATE_MODE; ver fake-native-hooks.ps1).
+  O gancho grava "PID criação modo" em <execução>\hook-evidence.txt depois de
+  retomar o app: como o registro não chega a ser devolvido, o run.log pode não
+  ter a linha "iniciado". Só processos com esse PID E horário de criação e com
+  a imagem do executável de teste são verificados ou encerrados.
+#>
+function Get-HookEvidence([string]$Dir) {
+  $f = if ($Dir) { Join-Path $Dir 'hook-evidence.txt' } else { $null }
+  if (-not $f -or -not (Test-Path $f)) { return @() }
+  @(Get-Content $f | Where-Object { $_ } | ForEach-Object { $a = $_ -split ' '; [pscustomobject]@{ Pid = [int]$a[0]; CreationTime = [long]$a[1]; Mode = $a[2] } })
+}
+function Test-EvidenceAlive($Evidence) {
+  $h = try { [PocNative]::OpenForQuery($Evidence.Pid) } catch { $null }
+  if ($null -eq $h) { return $false }
+  try {
+    ([PocNative]::GetCreationTime($h) -eq $Evidence.CreationTime) -and [PocNative]::IsRunning($h) -and
+      [string]::Equals([PocNative]::GetImagePath($h), $exe, [StringComparison]::OrdinalIgnoreCase)
+  } finally { $h.Dispose() }
+}
+function Stop-HookLeftover([string]$Dir) {
+  $n = 0
+  foreach ($e in @(Get-HookEvidence $Dir)) {
+    $h = try { [PocNative]::OpenForQuery($e.Pid) } catch { $null }
+    if ($null -eq $h) { continue }
+    try {
+      if ([PocNative]::GetCreationTime($h) -ne $e.CreationTime -or -not [PocNative]::IsRunning($h)) { continue }
+      if (-not [string]::Equals([PocNative]::GetImagePath($h), $exe, [StringComparison]::OrdinalIgnoreCase)) { continue }
+      $p = [Diagnostics.Process]::GetProcessById($e.Pid)
+      try {
+        if ([PocNative]::GetCreationTime($p.SafeHandle) -ne $e.CreationTime) { continue }
+        $p.Kill(); [void]$p.WaitForExit(5000); $n++
+      } finally { $p.Dispose() }
+    } finally { $h.Dispose() }
+  }
+  if ($n) { Start-Sleep -Seconds 2 }   # descendentes (WebView2) terminam depois do app
+  $n
+}
+
+Write-Host 'Falhas na criação do app (2.1.2, rodada final, D1-D3; app real + falhas injetadas)'
+Invoke-TestCase "D1: encerramento recusado depois de retomar -> app entregue à limpeza final, vivo -> 'falha', cleanupExitCode 1 (antes: ausente da limpeza final, 0)" {
+  $r = Invoke-HookedRunner (Join-Path $work 'h-d1-recusado') @{ POC212_FAKE_CREATE_MODE = 'refuse' }
+  try {
+    $ev = @(Get-HookEvidence $r.dir)
+    Assert-Equal 1 $ev.Count 'pré-condição: gancho aplicado ao app'
+    Assert-True (Test-EvidenceAlive $ev[0]) 'pré-condição: encerramento realmente recusado (app vivo)'
+    Assert-Equal 'Falha' $r.status.scenarios[0].status 'status da coleta B'
+    $e = @(Get-FinalEntry $r 'B-app')
+    Assert-Equal 1 $e.Count "app entregue à limpeza final: $($r.status.finalCleanup | ConvertTo-Json -Compress)"
+    Assert-Equal $ev[0].Pid ([int]$e[0].pid) 'PID'; Assert-Equal $ev[0].CreationTime ([long]$e[0].creationTime) 'horário de criação'
+    Assert-True ([string]::Equals([string]$e[0].image, $exe, [StringComparison]::OrdinalIgnoreCase)) "imagem: $($e[0].image)"
+    Assert-True ($e[0].registration -like '*TerminateProcess recusado (erro 5)*') "motivo do registro: $($e[0].registration)"
+    Assert-Equal 'falha' $e[0].result "resultado ($($e[0].reason))"
+    Assert-True ($e[0].reason -like '*continua em execução*') "motivo: $($e[0].reason)"
+    Assert-Equal 1 $r.status.cleanupExitCode 'cleanupExitCode'
+    Assert-Equal 1 $r.code 'código'
+  } finally { [void](Stop-HookLeftover $r.dir) }
+}
+Invoke-TestCase "D1: encerramento recusado + identidade não confirmada na limpeza final -> 'falha de identidade' sem ação, cleanupExitCode 3, executor 3" {
+  $r = Invoke-HookedRunner (Join-Path $work 'h-d1-identidade') @{ POC212_FAKE_CREATE_MODE = 'refuse-identity' }
+  try {
+    $ev = @(Get-HookEvidence $r.dir)
+    Assert-Equal 1 $ev.Count 'pré-condição: gancho aplicado ao app'
+    $e = @(Get-FinalEntry $r 'B-app')
+    Assert-Equal 1 $e.Count "app entregue à limpeza final: $($r.status.finalCleanup | ConvertTo-Json -Compress)"
+    Assert-Equal 'falha de identidade' $e[0].result "resultado ($($e[0].reason))"
+    Assert-True ($e[0].reason -like '*nenhuma ação*') "motivo: $($e[0].reason)"
+    Assert-Equal 3 $r.status.cleanupExitCode 'cleanupExitCode'
+    Assert-Equal 3 $r.code 'código'
+    Assert-True (Test-EvidenceAlive $ev[0]) 'nenhuma ação sobre identidade não confirmada (app vivo)'
+  } finally { [void](Stop-HookLeftover $r.dir) }
+}
+Invoke-TestCase 'D2: run.log bloqueado depois de retomar (log inicial falha) -> app encerrado pelo handle de CreateProcess, falha no stderr, registro não entregue, executor 1' {
+  $r = Invoke-HookedRunner (Join-Path $work 'h-d2-log') @{ POC212_FAKE_CREATE_MODE = 'locked-log' }
+  try {
+    $ev = @(Get-HookEvidence $r.dir)
+    Assert-Equal 1 $ev.Count 'pré-condição: gancho aplicado ao app'
+    Assert-True (-not (Test-EvidenceAlive $ev[0])) 'app encerrado antes da propagação (antes da correção: continuava em execução)'
+    Assert-Equal 1 $r.code 'código'
+    Assert-Equal 'Falha' $r.status.scenarios[0].status 'status da coleta B'
+    Assert-True ((Get-Content (Join-Path $r.dir 'run.log') -Raw -Encoding UTF8) -notmatch '\[B-app\] iniciado') 'registro não entregue (sem linha "iniciado")'
+    Assert-Equal 0 @(Get-FinalEntry $r 'B-app').Count 'término confirmado: nada entregue à limpeza final'
+    $err = Get-Content -LiteralPath $r.stderr -Raw
+    Assert-True ($err -match '\[B-app\][^\r\n]*falha antes de devolver o registro') "falha do log inicial no stderr: $err"
+    Assert-True ($err -match "\[B-app\][^\r\n]*PID $($ev[0].Pid) encerrado pelo handle de CreateProcess") "encerramento no stderr: $err"
+  } finally { [void](Stop-HookLeftover $r.dir) }
+}
+Invoke-TestCase 'D3: PocIdentityException com run.log bloqueado -> executor 3 (antes: 1), Process descartado, app encerrado, falha secundária no stderr' {
+  $r = Invoke-HookedRunner (Join-Path $work 'h-d3-identidade') @{ POC212_FAKE_CREATE_MODE = 'identity-locked-log' }
+  try {
+    $ev = @(Get-HookEvidence $r.dir)
+    Assert-Equal 1 $ev.Count 'pré-condição: gancho aplicado ao app'
+    Assert-Equal 3 $r.code 'código'
+    Assert-True ($null -ne $r.status.aborted) 'benchmark interrompido'
+    Assert-True (($r.status.scenarios[0].reasons -join ' ') -like '*identidade*injetada*') "motivo: $($r.status.scenarios[0].reasons -join ' | ')"
+    Assert-True ((Get-Content (Join-Path $r.dir 'run.log') -Raw -Encoding UTF8).Contains('[teste] B-app: objeto Process descartado depois da falha: True')) 'Dispose executado'
+    Assert-True (-not (Test-EvidenceAlive $ev[0])) 'app encerrado pelo handle de CreateProcess'
+    Assert-True ((Get-Content -LiteralPath $r.stderr -Raw) -match '\[B-app\][^\r\n]*falha ao gravar o log') 'falha secundária no stderr'
+  } finally { [void](Stop-HookLeftover $r.dir) }
+}
+
+<#
   Executor com stdout/stderr em PIPES reais (Process com redirecionamento) e
   leitura assíncrona dos dois fluxos. Prazos máximos: o executor precisa
   terminar em 300 s e o fim dos dois fluxos precisa chegar em $EofTimeoutMs
@@ -435,6 +544,92 @@ Invoke-TestCase 'E0 sem verificações da ordem Z durante a coleta -> nunca Suce
   Assert-Equal 0 $sc.zChecksDuringCollection 'nenhuma verificação durante a coleta'
   Assert-True (($sc.reasons -join ' ') -like '*verificações da ordem Z insuficientes*') 'motivo'
   Assert-Equal 0 @(Get-Process -Name 'liquid-glass-windows' -ErrorAction SilentlyContinue).Count 'app de teste encerrado pelo executor'
+}
+
+<#
+  Relatório final x código de saída (2.1.2, bloqueante da revisão do Codex).
+  Cenário A (o único processo próprio é o coletor artificial, measure-A): o
+  gancho POC212_FAKE_LOG_MODE age logo depois da linha "limpeza final de
+  measure-A", isto é, depois da limpeza final e antes de qualquer log final.
+#>
+Write-Host 'Relatório final x código de saída (2.1.2, bloqueante da revisão; coletor artificial + falhas injetadas)'
+Invoke-TestCase 'run.log bloqueado depois da limpeza final -> run-status.json.exitCode = código efetivo do processo = 1, motivo registrado (antes: relatório 0/Sucesso, processo 1)' {
+  $r = Invoke-HookedRunner (Join-Path $work 'r-log-final') @{ POC212_FAKE_MEASURE_MODE = 'valid'; POC212_FAKE_LOG_MODE = 'lock-after-final-cleanup' } 'A'
+  Assert-True ($null -ne $r.status) 'run-status.json gravado apesar da falha dos logs finais'
+  $log = Get-Content (Join-Path $r.dir 'run.log') -Raw -Encoding UTF8
+  Assert-True ($log -match 'limpeza final de measure-A') 'pré-condição: limpeza final registrada antes do bloqueio'
+  Assert-True ($log -notmatch 'Fim\. Execu') 'pré-condição: logs finais não gravados (run.log bloqueado)'
+  Assert-Equal $r.code ([int]$r.status.exitCode) 'run-status.json.exitCode = código efetivo do processo'
+  Assert-Equal 1 $r.code 'código'
+  Assert-Equal 'Falha' $r.status.executionStatus 'executionStatus'
+  Assert-Equal 0 ([int]$r.status.collectionExitCode) 'collectionExitCode'
+  Assert-Equal 0 ([int]$r.status.cleanupExitCode) 'cleanupExitCode'
+  Assert-Equal 1 ([int]$r.status.reportingExitCode) 'reportingExitCode'
+  Assert-True ((@($r.status.reportingFailures) -join ' ') -like '*log final*') "motivo: $(@($r.status.reportingFailures) -join ' | ')"
+  Assert-Equal 'Sucesso' $r.status.scenarios[0].status 'status da coleta preservado'
+  Assert-True (Test-Path (Join-Path $r.dir 'summary.csv')) 'resumo consolidado gravado'
+  # Saída do console na página de código do console: só ASCII nas expressões.
+  Assert-True ((Get-Content -LiteralPath $r.stderr -Raw) -match 'log final') 'falha do log final no stderr'
+}
+Invoke-TestCase 'falha na gravação de run-status.json -> mensagem no stderr e código 1 (nunca 0)' {
+  $r = Invoke-HookedRunner (Join-Path $work 'r-status-bloqueado') @{ POC212_FAKE_MEASURE_MODE = 'valid'; POC212_FAKE_LOG_MODE = 'block-status-after-final-cleanup' } 'A'
+  Assert-True (Test-Path (Join-Path $r.dir 'run-status.json') -PathType Container) 'pré-condição: gravação de run-status.json impedida (diretório com o mesmo nome)'
+  Assert-Equal $null $r.status 'nenhum relatório gravado'
+  Assert-Equal 1 $r.code 'código'
+  $err = Get-Content -LiteralPath $r.stderr -Raw
+  Assert-True ($err -match 'run-status\.json n\S{1,2}o foi gravado[^\r\n]*c\S{1,2}digo de sa\S{1,2}da 1') "stderr: $err"
+}
+
+<#
+  Gravação atômica dos relatórios finais (2.1.2, bloqueante da revisão do
+  Codex). Falha REAL do Windows nos últimos bytes: o gancho
+  lock-tail-after-final-cleanup bloqueia (LockFile) a região final de N e de
+  N.tmp, que ele cria com um texto marcador. Com o relatório maior que o buffer
+  de 4096 bytes do FileStream (motivo extra do coletor artificial), a primeira
+  parte é gravada e só a escrita final falha: antes da correção, o Set-Content
+  não propagava essa falha (fechamento do fluxo), o executor saía com o código
+  da coleta e run-status.json ficava truncado em 4096 bytes.
+  "Nada publicado" = N continua exatamente com o texto marcador.
+#>
+function Get-LockedRun([string]$Out, [string]$MeasureMode, [string]$Files, [int]$Offset = 4096) {
+  Invoke-HookedRunner $Out @{
+    POC212_FAKE_MEASURE_MODE = $MeasureMode; POC212_FAKE_REPORT_PADDING = '6000'
+    POC212_FAKE_LOG_MODE = 'lock-tail-after-final-cleanup'; POC212_FAKE_LOCK_FILES = $Files; POC212_FAKE_LOCK_OFFSET = [string]$Offset
+  } 'A'
+}
+function Assert-NotPublished($Run, [string]$Name) {
+  $p = Join-Path $Run.dir $Name
+  $text = if (Test-Path -LiteralPath $p -PathType Leaf) { [IO.File]::ReadAllText($p) } else { $null }
+  Assert-True ($null -eq $text -or $text -ceq "placeholder do teste: $Name") "nenhum $Name parcial publicado (encontrado: $(if ($null -eq $text) { 'ausente' } else { "$((Get-Item -LiteralPath $p).Length) bytes" }))"
+  Assert-True (-not (Test-Path -LiteralPath "$p.tmp")) "temporário $Name.tmp removido"
+}
+Write-Host 'Gravação atômica dos relatórios finais (2.1.2, bloqueante da revisão do Codex; falha real nos últimos bytes)'
+foreach ($case in @(@{ mode = 'valid'; code = 1; what = 'coleta Sucesso -> 1 (antes: 0)' },
+                    @{ mode = 'identity'; code = 3; what = 'falha de identidade na coleta -> 3 preservado' })) {
+  Invoke-TestCase "reprodução do Codex: falha ao gravar os últimos bytes de run-status.json, $($case.what), nenhum relatório parcial publicado, temporário removido, motivo no stderr" {
+    $r = Get-LockedRun (Join-Path $work "a-status-$($case.mode)") $case.mode 'run-status.json'
+    $log = Get-Content (Join-Path $r.dir 'run.log') -Raw -Encoding UTF8
+    Assert-True ($log -match 'bloqueada: run-status\.json, run-status\.json\.tmp') 'pré-condição: região final bloqueada pelo gancho'
+    Assert-True ($log -match 'preenchimento do teste') 'pré-condição: relatório maior que o buffer do FileStream'
+    Assert-Equal $case.code $r.code 'código'
+    Assert-NotPublished $r 'run-status.json'
+    $err = Get-Content -LiteralPath $r.stderr -Raw
+    Assert-True ($err -match "run-status\.json n\S{1,2}o foi gravado[^\r\n]*bloqueou parte do arquivo[^\r\n]*c\S{1,2}digo de sa\S{1,2}da $($case.code)") "stderr: $err"
+  }
+}
+Invoke-TestCase 'falha ao gravar os últimos bytes de summary.csv -> 1, reportingFailures com o motivo, run-status.json publicado e coerente, nenhum summary.csv parcial publicado' {
+  # summary.csv do cenário A tem menos de 4096 bytes: região bloqueada a partir do byte 1024.
+  $r = Get-LockedRun (Join-Path $work 'a-summary') 'valid' 'summary.csv' 1024
+  Assert-True ((Get-Content (Join-Path $r.dir 'run.log') -Raw -Encoding UTF8) -match 'bloqueada: summary\.csv, summary\.csv\.tmp') 'pré-condição: região final bloqueada pelo gancho'
+  Assert-Equal 1 $r.code 'código'
+  Assert-True ($null -ne $r.status) 'run-status.json publicado'
+  Assert-Equal 1 ([int]$r.status.exitCode) 'run-status.json.exitCode'
+  Assert-Equal 'Falha' $r.status.executionStatus 'executionStatus'
+  Assert-Equal 1 ([int]$r.status.reportingExitCode) 'reportingExitCode'
+  Assert-True ((@($r.status.reportingFailures) -join ' ') -like '*summary.csv*bloqueou parte do arquivo*') "motivo: $(@($r.status.reportingFailures) -join ' | ')"
+  Assert-Equal 'Sucesso' $r.status.scenarios[0].status 'status da coleta preservado'
+  Assert-NotPublished $r 'summary.csv'
+  Assert-True (-not (Test-Path (Join-Path $r.dir 'run-status.json.tmp'))) 'nenhum temporário de run-status.json remanescente'
 }
 
 Write-Host "Registros em $work"
