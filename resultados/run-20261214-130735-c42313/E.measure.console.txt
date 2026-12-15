@@ -1,0 +1,146 @@
+[2026-12-14 14:09:58.136] INFO [E] identidade confirmada: PID 20556, C:\Users\Gustavo\Documents\liquid-glass-windows\src-tauri\target\release\liquid-glass-windows.exe
+[2026-12-14 14:09:58.502] INFO [E] coleta: 300 amostras previstas, intervalo 2s, dwm PID 14144
+[2026-12-14 14:21:05.730] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.731] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.733] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.734] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.735] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.735] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.736] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.737] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.738] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.738] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.740] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.741] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.742] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.743] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.744] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.744] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.745] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.746] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.747] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.748] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.748] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.749] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.750] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.751] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.751] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.752] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.753] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.754] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.755] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.755] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.756] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.757] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.758] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.759] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.759] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.760] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.761] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.762] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.763] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.764] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.764] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.765] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.766] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.767] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.767] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.768] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.769] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.770] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.770] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.771] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.772] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.773] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.773] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.774] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.775] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.776] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.776] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.777] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.778] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.779] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.779] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.780] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.781] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.782] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.782] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.783] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.784] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.785] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.785] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.786] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.787] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.788] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.788] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.789] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.790] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.791] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.791] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.792] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.793] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.794] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.794] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.795] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.796] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.797] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.797] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.798] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.799] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.800] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.800] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.801] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.802] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.803] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.803] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.804] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.805] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.806] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.806] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.807] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.808] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.809] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.809] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.810] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.811] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.812] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.812] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.813] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.814] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.815] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.816] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.816] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.817] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.818] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.819] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.819] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.820] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.821] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.822] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.822] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.823] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.824] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.825] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.826] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+[2026-12-14 14:21:05.827] AVISO [E] PDH: Os dados em uma das amostras do contador de desempenho sao inv lidos. Exiba a propriedade Status para cada objeto PerformanceCounterSample para verificar se cont‚m dados v lidos.
+
+metric           valid expected coverage           median              p95              max
+------           ----- -------- --------           ------              ---              ---
+cpu_app            300      300 100,0%                  0                0                0
+cpu_webview        300      300 100,0%                  0                0 0,70694975725042
+priv_app_mib       300      300 100,0%         5,76953125        5,9140625        5,9140625
+priv_webview_mib   300      300 100,0%       167,05859375     167,55859375     168,41015625
+priv_total_mib     300      300 100,0%         172,828125          173,375      174,2109375
+procs              300      300 100,0%                  8                8                8
+handles            300      300 100,0%               4286             4331             4336
+gpu3d_app          300      300 100,0%                  0                0                0
+gpu3d_webview      300      300 100,0%                  0                0                0
+gpuany_webview     300      300 100,0%                  0                0                0
+cpu_dwm            300      300 100,0%   1,40654996787931  2,8167641725264 4,20247210253333
+gpu3d_dwm          300      300 100,0%   1,60671761639042 1,81517350418837 3,36680917154379
+gpuany_dwm         300      300 100,0%   1,60671761639042 1,81517350418837 3,36680917154379
+gpu3d_system       300      300 100,0%   2,87913440747333 3,05040264749635 4,61960275698177
+
+
+
+[2026-12-14 14:21:06.029] INFO [E] status: Sucesso (c¢digo 0)

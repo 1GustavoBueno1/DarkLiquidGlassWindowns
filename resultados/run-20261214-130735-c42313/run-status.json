@@ -1,0 +1,359 @@
+﻿{
+    "runId":  "20261214-130735-c42313",
+    "exitCode":  2,
+    "executionStatus":  "Incompleto",
+    "collectionExitCode":  2,
+    "cleanupExitCode":  0,
+    "reportingExitCode":  0,
+    "reportingFailures":  [
+
+                          ],
+    "aborted":  null,
+    "scenarios":  [
+                      {
+                          "scenario":  "A",
+                          "status":  "Sucesso",
+                          "reasons":  [
+
+                                      ],
+                          "runToken":  "49683b1b6afe42048327a2f253c3cc37",
+                          "measureExit":  0,
+                          "zOrderAttempts":  [
+
+                                             ],
+                          "zChecksDuringCollection":  0,
+                          "zViolationsDuringCollection":  0,
+                          "zMaxCheckGapMs":  null,
+                          "cleanup":  [
+
+                                      ]
+                      },
+                      {
+                          "scenario":  "Bpre",
+                          "status":  "Ignorado",
+                          "reasons":  [
+                                          "-BaselineExe não informado"
+                                      ],
+                          "runToken":  null,
+                          "measureExit":  null,
+                          "zOrderAttempts":  [
+
+                                             ],
+                          "zChecksDuringCollection":  0,
+                          "zViolationsDuringCollection":  0,
+                          "zMaxCheckGapMs":  null,
+                          "cleanup":  [
+
+                                      ]
+                      },
+                      {
+                          "scenario":  "B",
+                          "status":  "Sucesso",
+                          "reasons":  [
+
+                                      ],
+                          "runToken":  "f2d644cf615a4a0ca6d2aee6c0d82cc0",
+                          "measureExit":  0,
+                          "zOrderAttempts":  [
+
+                                             ],
+                          "zChecksDuringCollection":  0,
+                          "zViolationsDuringCollection":  0,
+                          "zMaxCheckGapMs":  null,
+                          "cleanup":  [
+                                          {
+                                              "label":  "B-app",
+                                              "pid":  7452,
+                                              "method":  "WM_CLOSE",
+                                              "exitCode":  0,
+                                              "leftover":  [
+
+                                                           ]
+                                          }
+                                      ]
+                      },
+                      {
+                          "scenario":  "C",
+                          "status":  "Incompleto",
+                          "reasons":  [
+                                          "cpu_app: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "cpu_webview: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "priv_app_mib: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "priv_webview_mib: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "priv_total_mib: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "procs: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "handles: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "gpu3d_app: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "gpu3d_webview: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "gpuany_webview: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)"
+                                      ],
+                          "runToken":  "af20082a056741e4bcd9cf5ffc0e5822",
+                          "measureExit":  2,
+                          "zOrderAttempts":  [
+
+                                             ],
+                          "zChecksDuringCollection":  0,
+                          "zViolationsDuringCollection":  0,
+                          "zMaxCheckGapMs":  null,
+                          "cleanup":  [
+                                          {
+                                              "label":  "C-app",
+                                              "pid":  18048,
+                                              "method":  "WM_CLOSE",
+                                              "exitCode":  0,
+                                              "leftover":  [
+
+                                                           ]
+                                          }
+                                      ]
+                      },
+                      {
+                          "scenario":  "D",
+                          "status":  "Sucesso",
+                          "reasons":  [
+
+                                      ],
+                          "runToken":  "33e717d5c9e447f8b351c06a9987cb16",
+                          "measureExit":  0,
+                          "zOrderAttempts":  [
+
+                                             ],
+                          "zChecksDuringCollection":  0,
+                          "zViolationsDuringCollection":  0,
+                          "zMaxCheckGapMs":  null,
+                          "cleanup":  [
+                                          {
+                                              "label":  "D-app",
+                                              "pid":  8560,
+                                              "method":  "WM_CLOSE",
+                                              "exitCode":  0,
+                                              "leftover":  [
+
+                                                           ]
+                                          }
+                                      ]
+                      },
+                      {
+                          "scenario":  "E0",
+                          "status":  "Sucesso",
+                          "reasons":  [
+
+                                      ],
+                          "runToken":  "2e7d4bc4b48d438a9641b7eec2dd1a99",
+                          "measureExit":  0,
+                          "zOrderAttempts":  [
+                                                 {
+                                                     "attempt":  1,
+                                                     "ok":  true,
+                                                     "activated":  false,
+                                                     "reasons":  [
+
+                                                                 ],
+                                                     "obstructions":  [
+
+                                                                      ]
+                                                 }
+                                             ],
+                          "zChecksDuringCollection":  133,
+                          "zViolationsDuringCollection":  0,
+                          "zMaxCheckGapMs":  5021,
+                          "cleanup":  [
+                                          {
+                                              "label":  "E0-app",
+                                              "pid":  15488,
+                                              "method":  "WM_CLOSE",
+                                              "exitCode":  0,
+                                              "leftover":  [
+
+                                                           ]
+                                          },
+                                          {
+                                              "label":  "E0-fundo",
+                                              "pid":  18240,
+                                              "method":  "WM_CLOSE",
+                                              "exitCode":  0,
+                                              "leftover":  [
+
+                                                           ]
+                                          }
+                                      ]
+                      },
+                      {
+                          "scenario":  "E",
+                          "status":  "Sucesso",
+                          "reasons":  [
+
+                                      ],
+                          "runToken":  "b144c3bcd9ff462884b74d9601d73a87",
+                          "measureExit":  0,
+                          "zOrderAttempts":  [
+                                                 {
+                                                     "attempt":  1,
+                                                     "ok":  true,
+                                                     "activated":  false,
+                                                     "reasons":  [
+
+                                                                 ],
+                                                     "obstructions":  [
+
+                                                                      ]
+                                                 }
+                                             ],
+                          "zChecksDuringCollection":  133,
+                          "zViolationsDuringCollection":  0,
+                          "zMaxCheckGapMs":  5020,
+                          "cleanup":  [
+                                          {
+                                              "label":  "E-app",
+                                              "pid":  20556,
+                                              "method":  "WM_CLOSE",
+                                              "exitCode":  0,
+                                              "leftover":  [
+
+                                                           ]
+                                          },
+                                          {
+                                              "label":  "E-fundo",
+                                              "pid":  3256,
+                                              "method":  "WM_CLOSE",
+                                              "exitCode":  0,
+                                              "leftover":  [
+
+                                                           ]
+                                          }
+                                      ]
+                      }
+                  ],
+    "finalCleanup":  [
+                         {
+                             "label":  "measure-A",
+                             "scenario":  "A",
+                             "pid":  11628,
+                             "creationTime":  134417381163437022,
+                             "image":  "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 11628 encerrado (código 0)"
+                         },
+                         {
+                             "label":  "B-app",
+                             "scenario":  "B",
+                             "pid":  7452,
+                             "creationTime":  134417387776562005,
+                             "image":  "C:\\Users\\Gustavo\\Documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 7452 encerrado (código 0)"
+                         },
+                         {
+                             "label":  "measure-B",
+                             "scenario":  "B",
+                             "pid":  7748,
+                             "creationTime":  134417388414550533,
+                             "image":  "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 7748 encerrado (código 0)"
+                         },
+                         {
+                             "label":  "C-app",
+                             "scenario":  "C",
+                             "pid":  18048,
+                             "creationTime":  134417395144073975,
+                             "image":  "C:\\Users\\Gustavo\\Documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 18048 encerrado (código 0)"
+                         },
+                         {
+                             "label":  "measure-C",
+                             "scenario":  "C",
+                             "pid":  20916,
+                             "creationTime":  134417395751744003,
+                             "image":  "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 20916 encerrado (código 2)"
+                         },
+                         {
+                             "label":  "D-app",
+                             "scenario":  "D",
+                             "pid":  8560,
+                             "creationTime":  134417402490668259,
+                             "image":  "C:\\Users\\Gustavo\\Documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 8560 encerrado (código 0)"
+                         },
+                         {
+                             "label":  "measure-D",
+                             "scenario":  "D",
+                             "pid":  5416,
+                             "creationTime":  134417403169700211,
+                             "image":  "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 5416 encerrado (código 0)"
+                         },
+                         {
+                             "label":  "E0-fundo",
+                             "scenario":  "E0",
+                             "pid":  18240,
+                             "creationTime":  134417409884690982,
+                             "image":  "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 18240 encerrado (código 0)"
+                         },
+                         {
+                             "label":  "E0-app",
+                             "scenario":  "E0",
+                             "pid":  15488,
+                             "creationTime":  134417409887423711,
+                             "image":  "C:\\Users\\Gustavo\\Documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 15488 encerrado (código 0)"
+                         },
+                         {
+                             "label":  "measure-E0",
+                             "scenario":  "E0",
+                             "pid":  8200,
+                             "creationTime":  134417410580168012,
+                             "image":  "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 8200 encerrado (código 0)"
+                         },
+                         {
+                             "label":  "E-fundo",
+                             "scenario":  "E",
+                             "pid":  3256,
+                             "creationTime":  134417417312672005,
+                             "image":  "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 3256 encerrado (código 0)"
+                         },
+                         {
+                             "label":  "E-app",
+                             "scenario":  "E",
+                             "pid":  20556,
+                             "creationTime":  134417417315372151,
+                             "image":  "C:\\Users\\Gustavo\\Documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 20556 encerrado (código 0)"
+                         },
+                         {
+                             "label":  "measure-E",
+                             "scenario":  "E",
+                             "pid":  16100,
+                             "creationTime":  134417417977460877,
+                             "image":  "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 16100 encerrado (código 0)"
+                         }
+                     ]
+}
