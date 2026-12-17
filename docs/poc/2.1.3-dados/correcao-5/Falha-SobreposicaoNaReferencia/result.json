@@ -1,0 +1,80 @@
+﻿{
+  "startedAt": "2026-12-16T22:24:29.4221560-03:00",
+  "expect": "Acrylic",
+  "control": "Nenhum",
+  "injectedFault": "SobreposicaoNaReferencia",
+  "exe": "C:\\Users\\<usuario>\\documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe",
+  "checks": [
+    {
+      "name": "principal abre sem flags",
+      "ok": true,
+      "detail": "HWND 0x1150310"
+    },
+    {
+      "name": "GLASS_LAB_ACRYLIC=1 sozinha nao abre a lab",
+      "ok": true,
+      "detail": "nenhuma janela da lab no processo"
+    },
+    {
+      "name": "sem flags nao ha registro [glass-lab]",
+      "ok": true,
+      "detail": "saida: ''"
+    },
+    {
+      "name": "falha injetada aplicada: janela exibida na fase 1, antes das medicoes da referencia",
+      "ok": true,
+      "detail": "HWND 0x5D0694"
+    },
+    {
+      "name": "falha injetada esta acima da lab (ordem Z lida)",
+      "ok": true,
+      "detail": "HWND 0x5D0694; pilha: 0x5D0694 > 0x11406DE > 0xA20668 > 0xEA00C0 > 0x30030 > 0x202B4 > 0x10142"
+    }
+  ],
+  "build": 19045,
+  "enableTransparency": 1,
+  "backdropHwnd": "0xA20668",
+  "injectedWindow": {
+    "shown": true,
+    "hwnd": "0x5D0694",
+    "moment": "na fase 1, antes das medicoes da referencia"
+  },
+  "injectedPlacement": {
+    "expected": "acima",
+    "found": true,
+    "stack": [
+      "0x5D0694 WindowsForms10.Window.8.app.0.1336b9a_r10_ad1",
+      "0x11406DE Tauri Window",
+      "0xA20668 WindowsForms10.Window.8.app.0.982596_r10_ad1",
+      "0xEA00C0 Tauri Window",
+      "0x30030 WorkerW",
+      "0x202B4 WorkerW",
+      "0x10142 Progman"
+    ]
+  },
+  "zViolation": {
+    "moment": "referencia, antes do PNG fase1-referencia.png",
+    "above": [
+      "0x5D0694"
+    ],
+    "between": [],
+    "labMissing": false,
+    "backdropMissing": false,
+    "backdropAboveLab": false
+  },
+  "inconclusiveCause": "REGIAO-COBERTA-NA-ASSINATURA",
+  "inconclusiveReason": "referencia, antes do PNG fase1-referencia.png: ordem Z invalida (acima da lab: HWND 0x5D0694 (PID 10520, classe WindowsForms10.Window.8.app.0.1336b9a_r10_ad1, ex 0x80900A8)). Esperado: lab HWND 0x11406DE e logo abaixo o fundo HWND 0xA20668, sem nada acima nem entre (7 janelas cruzando a regiao)",
+  "appProcessesLeft": 0,
+  "status": "Inconclusivo",
+  "faultProof": {
+    "expectedCause": "REGIAO-COBERTA-NA-ASSINATURA",
+    "gotCause": "REGIAO-COBERTA-NA-ASSINATURA",
+    "detectedAt": "referencia, antes do PNG fase1-referencia.png",
+    "injectedHwnd": "0x5D0694",
+    "accusedHwnds": [
+      "0x5D0694"
+    ],
+    "ok": true
+  },
+  "finishedAt": "2026-12-16T22:24:37.5497206-03:00"
+}

@@ -1,0 +1,24 @@
+execucao,status,foreground_pedido,primeiro_plano_ao_fim_da_captura,razao_contraste_faixas,desfoque_observado,referencia_valida,nota
+px1,Reprovado,(versao inicial; sem ativacao),,,n/d,,Sem valor: a janela principal cobria a regiao (referencia invalida)
+px2,Reprovado,nenhuma ativacao (area de trabalho em primeiro plano),,100% / 100% / 100%,nao,,Versao do teste sem ativacao da lab
+px3-1,Reprovado,nenhuma ativacao (area de trabalho em primeiro plano),classe=WorkerW pid=10620,100% / 100% / 100%,nao,,Versao do teste sem ativacao da lab
+px3-2,Reprovado,nenhuma ativacao (area de trabalho em primeiro plano),classe=WorkerW pid=10620,100% / 100% / 100%,nao,,Versao do teste sem ativacao da lab
+px3-3,Reprovado,nenhuma ativacao (area de trabalho em primeiro plano),classe=WorkerW pid=10620,100% / 100% / 100%,nao,,Versao do teste sem ativacao da lab
+px4,Reprovado,Lab (versao anterior ao parametro -Foreground),classe=CASCADIA_HOSTING_WINDOW_CLASS pid=1352,6% / 8% / 11%,sim,,"px4: janela do terminal tomou o primeiro plano e cobriu a regiao (flash falso, referencia fora do esperado); px5 aprovado"
+px5,Aprovado,Lab (versao anterior ao parametro -Foreground),classe=Tauri Window pid=22732,1% / 3% / 8%,sim,,Aprovado
+px6-None-5184,Informativo,None,classe=Tauri Window pid=7676,1% / 3% / 8%,sim,,
+px6-Taskbar-22532,Informativo,Taskbar,classe=Shell_TrayWnd pid=10620,1% / 3% / 8%,sim,,
+px6-OtherApp-26383,Informativo,OtherApp,classe=WindowsForms10.Window.8.app.0.304105b_r10_ad1 pid=23144,100% / 100% / 100%,nao,,
+px6-None-24543,Informativo,None,classe=Tauri Window pid=19408,1% / 3% / 8%,sim,,
+px6-Taskbar-1117,Informativo,Taskbar,classe=Shell_TrayWnd pid=10620,1% / 3% / 8%,sim,,
+px6-OtherApp-3754,Informativo,OtherApp,classe=WindowsForms10.Window.8.app.0.db47_r10_ad1 pid=14636,100% / 100% / 100%,nao,,
+px7-Lab-16414,Reprovado,Lab,classe=Tauri Window pid=12048,1% / 3% / 8%,sim,,"Reprovado so pelo criterio antigo de 100 ms (medido: 106 ms), substituido pelo de 500 ms apos observar a rampa do DWM"
+px7-None-14153,Informativo,None,classe=Tauri Window pid=9600,1% / 3% / 8%,sim,,
+px7-Taskbar-19596,Informativo,Taskbar,classe=Shell_TrayWnd pid=10620,1% / 3% / 8%,sim,,
+px7-OtherApp-13289,Informativo,OtherApp,classe=WindowsForms10.Window.8.app.0.18f0a59_r10_ad1 pid=21844,100% / 100% / 100%,nao,,
+px7-Lab-7078,Aprovado,Lab,classe=Tauri Window pid=21416,1% / 3% / 8%,sim,,
+px7-None-13667,Informativo,None,classe=Tauri Window pid=19240,1% / 3% / 8%,sim,,
+px7-Taskbar-27637,Informativo,Taskbar,classe=Shell_TrayWnd pid=10620,1% / 3% / 8%,sim,,
+px7-OtherApp-16,Informativo,OtherApp,classe=WindowsForms10.Window.8.app.0.db47_r10_ad1 pid=9500,100% / 100% / 100%,nao,,
+px8-other,Informativo,OtherApp,classe=WindowsForms10.Window.8.app.0.18f0a59_r10_ad1 pid=20096,100% / 100% / 100%,nao,,
+px9-final,Aprovado,Lab,classe=Tauri Window pid=10568,1% / 3% / 8%,sim,,

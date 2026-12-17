@@ -1,0 +1,43 @@
+{
+    "startedAt":  "2026-12-15T22:59:30.1272146-03:00",
+    "expect":  "Acrylic",
+    "control":  "Nenhum",
+    "injectedFault":  "RecusarAtivacao",
+    "exe":  "C:\\Users\\<usuario>\\documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe",
+    "checks":  [
+                   {
+                       "name":  "referencia nao menciona acrylic",
+                       "ok":  true,
+                       "detail":  "saida: \u0027\u0027"
+                   },
+                   {
+                       "name":  "referencia valida (contraste dentro de 25% do esperado pelo padrao)",
+                       "ok":  true,
+                       "detail":  "periodo 4 px: contraste 126,48, lum 45,9 | periodo 12 px: contraste 42,84, lum 45,1 | periodo 32 px: contraste 14,28, lum 45,1"
+                   },
+                   {
+                       "name":  "referencia: degrau nitido e acompanha a inversao do fundo",
+                       "ok":  true,
+                       "detail":  "normal [63:255/0,8px]"
+                   }
+               ],
+    "build":  19045,
+    "enableTransparency":  1,
+    "referenceEdgesNormal":  {
+                                 "index":  63,
+                                 "sign":  1,
+                                 "amp":  255,
+                                 "width":  0.79999999999999716
+                             },
+    "referenceEdgesInverted":  {
+                                   "index":  63,
+                                   "sign":  -1,
+                                   "amp":  -255,
+                                   "width":  0.79999999999999716
+                               },
+    "inconclusiveCause":  "FOCO-RECUSADO",
+    "inconclusiveReason":  "a ativacao foi recusada apos 4 tentativas (outro aplicativo (fundo de teste, outro processo)). Esperado: HWND 0xA00530 (PID 4488, titulo \u0027PoC 2.1.3 - fundo em bandas\u0027). Obtido: HWND 0x4C031A (PID 11884, titulo \u0027Glass Lab — PoC 2.1.2 (experimental)\u0027)",
+    "appProcessesLeft":  0,
+    "status":  "Inconclusivo",
+    "finishedAt":  "2026-12-15T22:59:42.0108561-03:00"
+}

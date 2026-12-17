@@ -1,0 +1,77 @@
+{
+    "startedAt":  "2026-12-15T13:24:54.1476429-03:00",
+    "expect":  "Acrylic",
+    "exe":  "<usuario>\\documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe",
+    "checks":  [
+                   {
+                       "name":  "referencia nao menciona acrylic",
+                       "ok":  true,
+                       "detail":  "saida: \u0027\u0027"
+                   },
+                   {
+                       "name":  "referencia valida (contraste dentro de 25% do esperado pelo padrao)",
+                       "ok":  true,
+                       "detail":  "periodo 4 px: contraste 126,48, lum 45,9 | periodo 12 px: contraste 42,84, lum 45,1 | periodo 32 px: contraste 14,28, lum 45,1"
+                   },
+                   {
+                       "name":  "principal enviada ao fundo antes de a lab ficar visivel",
+                       "ok":  true,
+                       "detail":  "principal em T=5,230s; lab visivel em T=5,599s"
+                   },
+                   {
+                       "name":  "capturou quadros suficientes",
+                       "ok":  true,
+                       "detail":  "597 quadros (~178/s), 545 com a lab visivel"
+                   },
+                   {
+                       "name":  "nenhum quadro de flash (G \u003e 100 ou B \u003c 60)",
+                       "ok":  true,
+                       "detail":  "0 quadros de 597"
+                   },
+                   {
+                       "name":  "desfoque comprovado em todas as faixas (contraste \u003c= 50% da referencia) (informativo)",
+                       "ok":  true,
+                       "detail":  "NAO ATENDIDO: 100% / 100% / 100%"
+                   },
+                   {
+                       "name":  "tinta escurece (luminancia \u003c= 85% da referencia) (informativo)",
+                       "ok":  true,
+                       "detail":  "NAO ATENDIDO: 100%"
+                   },
+                   {
+                       "name":  "log: acrylic solicitado antes de exibir",
+                       "ok":  true,
+                       "detail":  "linha do app"
+                   },
+                   {
+                       "name":  "log: sem fallback",
+                       "ok":  true,
+                       "detail":  "sem \"NÃO aplicado\" nem \"falha\""
+                   },
+                   {
+                       "name":  "efeito presente ate 100 ms depois de a janela ficar visivel",
+                       "ok":  true,
+                       "detail":  "94 ms entre visivel e desfocada (514 quadros visiveis nao desfocados)"
+                   }
+               ],
+    "build":  19045,
+    "enableTransparency":  1,
+    "foregroundDuringPhase2":  "hwnd=2819416 classe=WindowsForms10.Window.8.app.0.18f0a59_r10_ad1 pid=20096",
+    "fase2Log":  "[glass-lab] acrylic solicitado; build: 19045; EnableTransparency: 1\n[glass-lab] acrylic solicitado ao Tauri (set_effects), antes de exibir a janela",
+    "ratios":  [
+                   1,
+                   1,
+                   1
+               ],
+    "lumRatio":  1,
+    "appWasForeground":  true,
+    "appForegroundFrames":  85,
+    "framesDiscardedBeforeMainPushed":  72,
+    "frameCount":  597,
+    "foreground":  "OtherApp",
+    "blurObserved":  false,
+    "visibleToBlurSec":  0.094219500000000345,
+    "appProcessesLeft":  0,
+    "status":  "Informativo",
+    "finishedAt":  "2026-12-15T13:25:05.7975504-03:00"
+}

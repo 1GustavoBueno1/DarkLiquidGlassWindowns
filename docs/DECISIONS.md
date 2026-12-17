@@ -452,6 +452,30 @@ SetWindowCompositionAttribute, para efeitos de composição gráfica no Windows 
 
 Sua inclusão neste documento não representa autorização automática de uso.
 
+### Aprovação específica — Etapa 2.1.3 (2026-12-15)
+
+**Decisão do desenvolvedor responsável:** uso aprovado do `SetWindowCompositionAttribute` (SWCA) com `ACCENT_ENABLE_ACRYLICBLURBEHIND`, **restrito à Glass Lab experimental** (janela `glass-lab`), no Windows 10 19045. Qualquer outro uso (janela principal, barra definitiva, Windows 11) continua dependendo de nova aprovação.
+
+**Como será usado (decidido):**
+
+- Pelo `windowEffects`/`set_effects` do Tauri 2.13, que delega ao `window-vibrancy` 0.8.1 (já presente no `Cargo.lock`). Sem adaptador próprio, sem `unsafe` novo, sem dependência nova.
+- Ativação explícita (`--glass-lab-acrylic`, ou `--glass-lab` com `GLASS_LAB_ACRYLIC=1`); a Glass Lab sem Acrylic (`--glass-lab`) permanece disponível para comparação.
+- Leitura somente leitura do build do Windows e de `EnableTransparency` antes de aplicar; se indisponível, a janela abre com a translucidez CSS da 2.1.2 e o motivo é registrado. Nenhuma configuração global é alterada.
+
+**Requisitos do ADR-013 (situação):**
+
+| Requisito | Situação |
+|---|---|
+| Justificativa técnica | Não há API documentada que desfoque o conteúdo atrás da janela no Windows 10: `DwmEnableBlurBehindWindow` não produz o desfoque desde o Windows 8 e `DWMWA_SYSTEMBACKDROP_TYPE` exige o Windows 11 (22621+). Fase 1 da 2.1.3. |
+| Alternativas documentadas | Avaliadas e insuficientes (acima). O fallback é a translucidez CSS. |
+| Isolamento em adaptador | Parcial, por decisão: o `unsafe` fica **dentro do `window-vibrancy`** (dependência existente), não no projeto. O código do projeto (`experiments/acrylic.rs`, `glass_lab.rs`) não tem `unsafe`. |
+| Riscos | A Microsoft declara o SWCA "não recomendado"; os atributos e o `ACCENT_STATE` não são documentados; o Tauri descarta o resultado da aplicação no Windows (falha silenciosa), por isso a comprovação é por pixels; relatos e o README do `window-vibrancy` apontam lentidão ao arrastar/redimensionar no Windows 10 1903+. |
+| Versões compatíveis | Windows 10 19045 (22H2) verificado. O mínimo adotado pela política é o build 17763; builds 22000+ caem no fallback até haver validação (ADR-015). |
+| Estratégia de fallback | Translucidez CSS (já validada na 2.1.2); política em `experiments/acrylic.rs::decide`. |
+| Testes de estabilidade | Parcial (2.1.3): pixels, flash e custo em repouso. Arrasto e redimensionamento **fora do escopo** (abaixo). |
+
+**Limitação aceita:** o desempenho ao **arrastar e redimensionar** a janela com Acrylic não é avaliado nesta etapa. Motivo: a barra definitiva é fixa (não é arrastada nem redimensionada pelo usuário). A limitação fica registrada; ela deve ser reavaliada se algum painel com Acrylic puder ser movido ou redimensionado.
+
 ---
 
 ## ADR-014 — Persistência local em JSON

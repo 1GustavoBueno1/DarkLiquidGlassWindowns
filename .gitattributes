@@ -2,3 +2,6 @@
 # gerados (sem conversão de fim de linha), para que coincidam com SHA256SUMS
 # em qualquer clone, independentemente de core.autocrlf.
 docs/poc/2.1.2-dados/** -text
+
+# Evidências brutas da PoC 2.1.3: bytes preservados exatamente como gerados.
+docs/poc/2.1.3-dados/** -text

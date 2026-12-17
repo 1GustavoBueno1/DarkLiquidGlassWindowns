@@ -1,0 +1,102 @@
+﻿Fase 3 reclassificada: contagens por execucao (cada linha do CSV = UMA medicao em UM instante).
+Grupos: 1 antes da aplicacao | 2 janela em foco | 3 outro HWND confirmado em foco E regiao descoberta | 4 coberta ou nao identificada
+
+execucao (arquivo)                                   total   g1   g2   g3   g4   classes do grupo 3 (corrigidas)
+run1-foco-nao-confirmado                                66    4    0    0   62   
+run2-matriz-foco-confirmado-lab-nao-topmost             66    4   14    0   48   
+run3-janela-com-legenda                                 23    4    6    0   13   
+run4-dwm-blur-behind                                    18    3    4    0   11   
+run5-blur3-lab-nao-topmost                               9    2    2    0    5   
+run5-principal-do-mesmo-app                              9    1    1    0    7   
+run6-principal-minimizada-lab-nao-topmost               12    2    1    0    9   
+run7-prova-de-cobertura                                  7    0    2    1    4   DESFOQUE 1
+run8-lab-topmost-L                                       9    2    2    5    0   DESFOQUE 5
+run8-lab-topmost-M                                       9    1    1    7    0   DESFOQUE 7
+run8-lab-topmost-Q                                      12    2    1    9    0   DESFOQUE 9
+run8-lab-topmost-TA                                      7    0    2    5    0   DESFOQUE 5
+run8-lab-topmost-TB                                      9    2    2    5    0   DESFOQUE 5
+run8-lab-topmost-TC                                      4    0    0    4    0   DESFOQUE 4
+run9-lab-noactivate                                     35    6    8   21    0   DESFOQUE 21
+
+Classes (corrigidas) dentro de cada grupo, por execucao:
+  run1-foco-nao-confirmado g1: ANTES-DA-APLICACAO 4
+  run1-foco-nao-confirmado g4: DESFOQUE 62
+  run2-matriz-foco-confirmado-lab-nao-topmost g1: ANTES-DA-APLICACAO 4
+  run2-matriz-foco-confirmado-lab-nao-topmost g2: DESFOQUE 14
+  run2-matriz-foco-confirmado-lab-nao-topmost g4: DESFOQUE 36, SEM EFEITO 12
+  run3-janela-com-legenda g1: ANTES-DA-APLICACAO 4
+  run3-janela-com-legenda g2: DESFOQUE 6
+  run3-janela-com-legenda g4: DESFOQUE 13
+  run4-dwm-blur-behind g1: ANTES-DA-APLICACAO 3
+  run4-dwm-blur-behind g2: DESFOQUE 4
+  run4-dwm-blur-behind g4: DESFOQUE 11
+  run5-blur3-lab-nao-topmost g1: ANTES-DA-APLICACAO 2
+  run5-blur3-lab-nao-topmost g2: DESFOQUE 2
+  run5-blur3-lab-nao-topmost g4: DESFOQUE 1, SEM EFEITO 4
+  run5-principal-do-mesmo-app g1: ANTES-DA-APLICACAO 1
+  run5-principal-do-mesmo-app g2: DESFOQUE 1
+  run5-principal-do-mesmo-app g4: DESFOQUE 5, SEM EFEITO 2
+  run6-principal-minimizada-lab-nao-topmost g1: ANTES-DA-APLICACAO 2
+  run6-principal-minimizada-lab-nao-topmost g2: DESFOQUE 1
+  run6-principal-minimizada-lab-nao-topmost g4: SEM EFEITO 9
+  run7-prova-de-cobertura g2: DESFOQUE 2
+  run7-prova-de-cobertura g3: DESFOQUE 1
+  run7-prova-de-cobertura g4: SEM EFEITO 4
+  run8-lab-topmost-L g1: ANTES-DA-APLICACAO 2
+  run8-lab-topmost-L g2: DESFOQUE 2
+  run8-lab-topmost-L g3: DESFOQUE 5
+  run8-lab-topmost-M g1: ANTES-DA-APLICACAO 1
+  run8-lab-topmost-M g2: DESFOQUE 1
+  run8-lab-topmost-M g3: DESFOQUE 7
+  run8-lab-topmost-Q g1: ANTES-DA-APLICACAO 2
+  run8-lab-topmost-Q g2: DESFOQUE 1
+  run8-lab-topmost-Q g3: DESFOQUE 9
+  run8-lab-topmost-TA g2: DESFOQUE 2
+  run8-lab-topmost-TA g3: DESFOQUE 5
+  run8-lab-topmost-TB g1: ANTES-DA-APLICACAO 2
+  run8-lab-topmost-TB g2: DESFOQUE 2
+  run8-lab-topmost-TB g3: DESFOQUE 5
+  run8-lab-topmost-TC g3: DESFOQUE 4
+  run9-lab-noactivate g1: ANTES-DA-APLICACAO 6
+  run9-lab-noactivate g2: DESFOQUE 8
+  run9-lab-noactivate g3: DESFOQUE 21
+
+Classe original -> grupo (todas as execucoes): onde o classificador antigo dizia DESFOQUE/PARCIAL e o grupo NAO e 3
+  run1-foco-nao-confirmado, COBERTA-OU-NAO-IDENTIFICADA, DESFOQUE: 62
+  run1-foco-nao-confirmado, ANTES-DA-APLICACAO, DESFOQUE: 2
+  run2-matriz-foco-confirmado-lab-nao-topmost, COBERTA-OU-NAO-IDENTIFICADA, DESFOQUE: 36
+  run2-matriz-foco-confirmado-lab-nao-topmost, FOCO-NA-JANELA, DESFOQUE: 14
+  run2-matriz-foco-confirmado-lab-nao-topmost, ANTES-DA-APLICACAO, DESFOQUE: 2
+  run3-janela-com-legenda, ANTES-DA-APLICACAO, DESFOQUE: 4
+  run3-janela-com-legenda, FOCO-NA-JANELA, DESFOQUE: 6
+  run3-janela-com-legenda, COBERTA-OU-NAO-IDENTIFICADA, DESFOQUE: 13
+  run4-dwm-blur-behind, ANTES-DA-APLICACAO, PARCIAL: 3
+  run4-dwm-blur-behind, FOCO-NA-JANELA, DESFOQUE: 4
+  run4-dwm-blur-behind, COBERTA-OU-NAO-IDENTIFICADA, DESFOQUE: 11
+  run5-blur3-lab-nao-topmost, FOCO-NA-JANELA, DESFOQUE: 2
+  run5-blur3-lab-nao-topmost, COBERTA-OU-NAO-IDENTIFICADA, DESFOQUE: 1
+  run5-principal-do-mesmo-app, COBERTA-OU-NAO-IDENTIFICADA, DESFOQUE: 5
+  run5-principal-do-mesmo-app, FOCO-NA-JANELA, DESFOQUE: 1
+  run6-principal-minimizada-lab-nao-topmost, FOCO-NA-JANELA, DESFOQUE: 1
+  run7-prova-de-cobertura, FOCO-NA-JANELA, DESFOQUE: 2
+  run8-lab-topmost-L, FOCO-NA-JANELA, DESFOQUE: 2
+  run8-lab-topmost-M, FOCO-NA-JANELA, DESFOQUE: 1
+  run8-lab-topmost-Q, FOCO-NA-JANELA, DESFOQUE: 1
+  run8-lab-topmost-TA, FOCO-NA-JANELA, DESFOQUE: 2
+  run8-lab-topmost-TB, FOCO-NA-JANELA, DESFOQUE: 2
+  run9-lab-noactivate, FOCO-NA-JANELA, DESFOQUE: 8
+
+Medicoes ANTES da aplicacao que o classificador antigo chamava de DESFOQUE ou PARCIAL:
+  run1-foco-nao-confirmado N2 passo fg-self: DESFOQUE (0%/0%/0%)
+  run1-foco-nao-confirmado N5 passo fg-self: DESFOQUE (0%/0%/0%)
+  run2-matriz-foco-confirmado-lab-nao-topmost N2 passo fg-self: DESFOQUE (0%/0%/0%)
+  run2-matriz-foco-confirmado-lab-nao-topmost N5 passo fg-self: DESFOQUE (0%/0%/0%)
+  run3-janela-com-legenda C1 passo fg-self: DESFOQUE (0%/0%/0%)
+  run3-janela-com-legenda C2 passo fg-other: DESFOQUE (0%/0%/0%)
+  run3-janela-com-legenda C4 passo fg-self: DESFOQUE (0%/0%/0%)
+  run3-janela-com-legenda C5 passo fg-other: DESFOQUE (0%/0%/0%)
+  run4-dwm-blur-behind D1 passo fg-self: PARCIAL (59%/59%/59%)
+  run4-dwm-blur-behind D2 passo fg-other: PARCIAL (59%/59%/59%)
+  run4-dwm-blur-behind D4 passo fg-other: PARCIAL (59%/59%/59%)
+
+Total geral: 295 medicoes; g1 33, g2 46, g3 57, g4 159

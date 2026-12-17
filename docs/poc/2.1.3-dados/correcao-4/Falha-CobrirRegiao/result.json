@@ -1,0 +1,70 @@
+﻿{
+  "startedAt": "2026-12-16T21:07:59.2917515-03:00",
+  "expect": "Acrylic",
+  "control": "Nenhum",
+  "injectedFault": "CobrirRegiao",
+  "exe": "C:\\Users\\<usuario>\\documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe",
+  "checks": [
+    {
+      "name": "principal abre sem flags",
+      "ok": true,
+      "detail": "HWND 0xB0726"
+    },
+    {
+      "name": "GLASS_LAB_ACRYLIC=1 sozinha nao abre a lab",
+      "ok": true,
+      "detail": "nenhuma janela da lab no processo"
+    },
+    {
+      "name": "sem flags nao ha registro [glass-lab]",
+      "ok": true,
+      "detail": "saida: ''"
+    },
+    {
+      "name": "referencia nao menciona acrylic",
+      "ok": true,
+      "detail": "saida: ''"
+    },
+    {
+      "name": "referencia valida (contraste dentro de 25% do esperado pelo padrao)",
+      "ok": true,
+      "detail": "periodo 4 px: contraste 126,48, lum 45,9 | periodo 12 px: contraste 42,84, lum 45,1 | periodo 32 px: contraste 14,28, lum 45,1"
+    },
+    {
+      "name": "referencia: degrau nitido e acompanha a inversao do fundo",
+      "ok": true,
+      "detail": "normal [63:255/0,8px]"
+    }
+  ],
+  "build": 19045,
+  "enableTransparency": 1,
+  "referenceDifferential": {
+    "index": 63,
+    "sign": 1,
+    "amp": 255,
+    "width": 0.79999999999999716
+  },
+  "referenceEdgesNormal": {
+    "index": 63,
+    "sign": 1,
+    "amp": 255,
+    "width": 0.79999999999999716
+  },
+  "referenceEdgesInverted": {
+    "index": 63,
+    "sign": -1,
+    "amp": -255,
+    "width": 0.79999999999999716
+  },
+  "taskbar": {
+    "rect": "(0,1040)-(1920,1080)",
+    "crossesRegion": false
+  },
+  "foregroundExpected": "HWND 0x2E0668 (PID 6540, titulo 'Glass Lab — PoC 2.1.2 (experimental)')",
+  "foregroundDuringPhase2": "hwnd=3016296 classe=Tauri Window pid=6540",
+  "inconclusiveCause": "REGIAO-COBERTA",
+  "inconclusiveReason": "durante a captura de quadros (antes de parar): 27 de 27 pontos medidos nao pertencem a lab. Esperado: HWND 0x2E0668 (PID 6540, titulo 'Glass Lab — PoC 2.1.2 (experimental)'). Obtido: HWND 0x9906D8 (PID 17784, titulo 'PoC 2.1.3 - fundo em bandas') em 27 ponto(s)",
+  "appProcessesLeft": 0,
+  "status": "Inconclusivo",
+  "finishedAt": "2026-12-16T21:08:17.5172720-03:00"
+}

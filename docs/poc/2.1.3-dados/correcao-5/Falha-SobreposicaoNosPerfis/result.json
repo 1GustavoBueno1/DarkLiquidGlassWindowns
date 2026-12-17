@@ -1,0 +1,120 @@
+﻿{
+  "startedAt": "2026-12-16T22:24:09.4904313-03:00",
+  "expect": "Acrylic",
+  "control": "Nenhum",
+  "injectedFault": "SobreposicaoNosPerfis",
+  "exe": "C:\\Users\\<usuario>\\documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe",
+  "checks": [
+    {
+      "name": "principal abre sem flags",
+      "ok": true,
+      "detail": "HWND 0xEA0678"
+    },
+    {
+      "name": "GLASS_LAB_ACRYLIC=1 sozinha nao abre a lab",
+      "ok": true,
+      "detail": "nenhuma janela da lab no processo"
+    },
+    {
+      "name": "sem flags nao ha registro [glass-lab]",
+      "ok": true,
+      "detail": "saida: ''"
+    },
+    {
+      "name": "referencia nao menciona acrylic",
+      "ok": true,
+      "detail": "saida: ''"
+    },
+    {
+      "name": "referencia valida (contraste dentro de 25% do esperado pelo padrao)",
+      "ok": true,
+      "detail": "periodo 4 px: contraste 126,48, lum 45,9 | periodo 12 px: contraste 42,84, lum 45,1 | periodo 32 px: contraste 14,28, lum 45,1"
+    },
+    {
+      "name": "referencia: degrau nitido e acompanha a inversao do fundo",
+      "ok": true,
+      "detail": "normal [63:255/0,8px]"
+    },
+    {
+      "name": "falha injetada aplicada: janela exibida depois das faixas da fase 2, antes dos perfis",
+      "ok": true,
+      "detail": "HWND 0x1370566"
+    },
+    {
+      "name": "falha injetada esta acima da lab (ordem Z lida)",
+      "ok": true,
+      "detail": "HWND 0x1370566; pilha: 0x1370566 > 0x4C0666 > 0x119030C > 0xE800C0 > 0x30030 > 0x202B4 > 0x10142"
+    }
+  ],
+  "build": 19045,
+  "enableTransparency": 1,
+  "backdropHwnd": "0x119030C",
+  "referenceDifferential": {
+    "index": 63,
+    "sign": 1,
+    "amp": 255,
+    "width": 0.79999999999999716
+  },
+  "referenceEdgesNormal": {
+    "index": 63,
+    "sign": 1,
+    "amp": 255,
+    "width": 0.79999999999999716
+  },
+  "referenceEdgesInverted": {
+    "index": 63,
+    "sign": -1,
+    "amp": -255,
+    "width": 0.79999999999999716
+  },
+  "taskbar": {
+    "rect": "(0,1040)-(1920,1080)",
+    "crossesRegion": false
+  },
+  "foregroundExpected": "HWND 0x4C0666 (PID 15320, titulo 'Glass Lab — PoC 2.1.2 (experimental)')",
+  "foregroundDuringPhase2": "hwnd=4982374 classe=Tauri Window pid=15320",
+  "topWindowAtRegion": "Glass Lab — PoC 2.1.2 (experimental)",
+  "injectedWindow": {
+    "shown": true,
+    "hwnd": "0x1370566",
+    "moment": "depois das faixas da fase 2, antes dos perfis"
+  },
+  "injectedPlacement": {
+    "expected": "acima",
+    "found": true,
+    "stack": [
+      "0x1370566 WindowsForms10.Window.8.app.0.1946cd8_r10_ad1",
+      "0x4C0666 Tauri Window",
+      "0x119030C WindowsForms10.Window.8.app.0.20a50a1_r10_ad1",
+      "0xE800C0 Tauri Window",
+      "0x30030 WorkerW",
+      "0x202B4 WorkerW",
+      "0x10142 Progman"
+    ]
+  },
+  "zViolation": {
+    "moment": "fase 2, imediatamente antes do perfil de borda (normal)",
+    "above": [
+      "0x1370566"
+    ],
+    "between": [],
+    "labMissing": false,
+    "backdropMissing": false,
+    "backdropAboveLab": false
+  },
+  "inconclusiveCause": "REGIAO-COBERTA-NA-ASSINATURA",
+  "inconclusiveReason": "fase 2, imediatamente antes do perfil de borda (normal): ordem Z invalida (acima da lab: HWND 0x1370566 (PID 17924, classe WindowsForms10.Window.8.app.0.1946cd8_r10_ad1, ex 0x80900A8)). Esperado: lab HWND 0x4C0666 e logo abaixo o fundo HWND 0x119030C, sem nada acima nem entre (7 janelas cruzando a regiao)",
+  "appProcessesLeft": 0,
+  "status": "Inconclusivo",
+  "faultProof": {
+    "expectedCause": "REGIAO-COBERTA-NA-ASSINATURA",
+    "gotCause": "REGIAO-COBERTA-NA-ASSINATURA",
+    "detectedAt": "fase 2, imediatamente antes do perfil de borda (normal)",
+    "injectedHwnd": "0x1370566",
+    "accusedHwnds": [
+      "0x1370566"
+    ],
+    "ok": true
+  },
+  "finishedAt": "2026-12-16T22:24:28.7885238-03:00"
+}

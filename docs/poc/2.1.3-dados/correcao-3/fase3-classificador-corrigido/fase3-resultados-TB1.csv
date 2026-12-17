@@ -1,0 +1,6 @@
+﻿"cenario","passo","classe","razoes","lum_rel","accent_lido","fg_confirmado","quadros","quadros_desfocados_pct","chamada_ms","ret_api","fg","topo_no_ponto","ultimo_raise","aplicado","grupo","grupo_nome","classe_pixels"
+"TB1","fg-other","ANTES-DA-APLICACAO","100%/100%/100%","100%","-1","True","244","0",,,"hwnd=6948154 classe=WindowsForms10.Window.8.app.0.ab05f7_r10_ad1 pid=15264","Glass Lab — PoC 2.1.2 (experimental) [0xDC06A6]","True","False","1","ANTES-DA-APLICACAO","SEM EFEITO"
+"TB1","apply4","DESFOQUE","1%/3%/8%","78%","-1",,"218","100","2,3","1","hwnd=6948154 classe=WindowsForms10.Window.8.app.0.ab05f7_r10_ad1 pid=15264","Glass Lab — PoC 2.1.2 (experimental) [0xDC06A6]","True","True","3","FORA-DO-FOCO-DESCOBERTA","DESFOQUE"
+"TB1","fg-taskbar","DESFOQUE","1%/3%/8%","78%","-1","True","244","100",,,"hwnd=65732 classe=Shell_TrayWnd pid=16336","Glass Lab — PoC 2.1.2 (experimental) [0xDC06A6]","True","True","3","FORA-DO-FOCO-DESCOBERTA","DESFOQUE"
+"TB1","fg-other","DESFOQUE","1%/3%/8%","78%","-1","True","243","100",,,"hwnd=6948154 classe=WindowsForms10.Window.8.app.0.ab05f7_r10_ad1 pid=15264","Glass Lab — PoC 2.1.2 (experimental) [0xDC06A6]","True","True","3","FORA-DO-FOCO-DESCOBERTA","DESFOQUE"
+"TB1","piscada","","","","","","0","","0","","",,,,,,

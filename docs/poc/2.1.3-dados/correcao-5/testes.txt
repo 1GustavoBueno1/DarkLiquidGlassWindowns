@@ -1,0 +1,299 @@
+Saidas dos comandos de validacao (2026-12-16, reteste: ordem Z na assinatura, regra lab -> fundo, HRESULT de cloaked). Codificacao OEM convertida para UTF-8.
+
+### powershell -File scripts/poc/2.1.3/test-blur-timeline.ps1
+Regressao: onset do desfoque sustentado (caminho legado, so contraste medio; dados historicos)
+  [OK ] rampa que se mantem: obtido 0,150 s, esperado ate:0.4
+  [OK ] rampa que some (transitoria): obtido null (nunca), esperado null
+  [OK ] nunca desfoca: obtido null (nunca), esperado null
+  [OK ] oscila (nao se mantem): obtido null (nunca), esperado null
+  [OK ] sem quadros visiveis: obtido null (nunca), esperado null
+  [OK ] REAL px9-final (desfoque mantido): obtido 0,095 s, esperado ate:0.5
+  [OK ] REAL sem-ttb-other-1 (desfoca ~100 ms e some): obtido null (nunca), esperado null
+  [OK ] REAL sem-ttb-other-2 (desfoca ~100 ms e some): obtido null (nunca), esperado null
+B1.2: o inicio nao pode ser aceito por uma tinta (criterio por quadro: fina <= 0,5 x grossa e grossa >= 2%)
+  [OK ] CODEX: 1 s de tinta e depois Acrylic reporta o inicio real: obtido 1,000 s, esperado entre:0.95:1.05
+  [OK ] CODEX: reprova o limite de 500 ms: inicio 1,000 s > 0,5 s
+      (criterio ANTIGO sobre os mesmos quadros: 0,000 s; a tinta ja contava como desfoque)
+  [OK ] o criterio antigo aprovaria a sequencia (regressao real): 0,000 s <= 0,5 s
+  [OK ] tinta permanente nunca e desfoque: obtido null (nunca), esperado null
+  [OK ] tinta 90% permanente nunca e desfoque: obtido null (nunca), esperado null
+  [OK ] sem efeito nunca e desfoque: obtido null (nunca), esperado null
+  [OK ] janela opaca (grossa < 2%) nao e desfoque: obtido null (nunca), esperado null
+  [OK ] Acrylic desde o primeiro quadro: obtido 0,000 s, esperado ate:0.001
+  [OK ] Acrylic que volta a tinta no fim nao se mantem: obtido null (nunca), esperado null
+  [OK ] quadros sem faixas nao caem em silencio no criterio antigo: Get-BlurOnset sem -Legacy e sem FineRatio/CoarseRatio lanca erro
+B1.2: identidade da lab (HWND) em cada quadro usado; cobertura na linha do tempo = Inconclusivo
+  [OK ] LIMITE: um degrade suave (imagem comum) PASSA o criterio por quadro: fina 0,63%, grossa 5,03%: o criterio sozinho nao prova desfoque
+  [OK ] LIMITE: um degrade muito suave (0,2 nivel/px, grossa < 2%) nao passa: grossa 1,26% < 2%
+      (so o criterio por quadro, como antes: inicio 0,000 s; o desfoque real so comecou em 1,500 s)
+  [OK ] CODEX: sem identidade, o criterio por quadro aprovaria o inicio em ~0 ms (regressao real): 0,000 s
+  [OK ] CODEX: janela propria cobrindo a regiao por 1,5 s = violacao (Inconclusivo): 300 de 500 quadros afetados
+  [OK ] CODEX: informa o HWND e o PID de quem cobriu: HWND 0x9A0001, PID 5150, 300 quadros, T=10,000..11,495 s
+  [OK ] Acrylic real so com a lab na regiao: sem violacao: 300 quadros verificados, 54 leituras cada
+  [OK ] um unico quadro coberto basta: 1 de 600
+  [OK ] uma unica leitura (1 de 54) de outra janela basta: 1 leitura de fora
+  [OK ] nenhuma janela no ponto (HWND 0) tambem e violacao: HWND 0
+  [OK ] dado sem amostragem de HWND (antigo) nao e aceito: falha fechada: 50 quadros sem Roots
+  [OK ] quadros ainda sem a lab visivel nao entram (nao sao usados no inicio): 100 quadros invisiveis com outra janela
+  [OK ] varias janelas: cada HWND/PID e informado: 0x9A0001: 20; 0x7B0002: 7
+Ordem Z (click-through): janelas visiveis ACIMA da lab que cruzam a regiao, inclusive WS_EX_TRANSPARENT
+  [OK ] ordem Z limpa (so o fundo ABAIXO da lab): sem violacao: 100 quadros
+  [OK ] CLICK-THROUGH: o WindowFromPoint diz "so a lab" (54 leituras) e mesmo assim a ordem Z acusa: 300 de 300 quadros
+  [OK ] CLICK-THROUGH: informa HWND, PID, classe e a origem (ordem Z): 0x8F0001 pid 4321 classe WindowsForms10.Window.8.app.0.click fonte ordem-Z
+  [OK ] intervalo afetado (quadros 100..399 de 500): T=10,500..11,995 s
+  [OK ] janela ABAIXO do fundo de teste (mesmo cruzando a regiao) nao e cobertura: abaixo do fundo na ordem Z
+  [OK ] cobertura so na leitura DEPOIS da captura de um quadro: acusa: 1 de 50
+  [OK ] cobertura so na leitura ANTES da captura de um quadro: acusa: 1 de 50
+  [OK ] BARRA DE TAREFAS cruzando a regiao e cobertura (classe Shell_TrayWnd informada): classe Shell_TrayWnd
+  [OK ] BARRA DE TAREFAS que NAO cruza a regiao nao aparece na lista (filtrada na origem) e nao e cobertura: lista sem a barra
+  [OK ] lab AUSENTE da ordem Z num quadro visivel: nao confiavel (falha fechada), contado a parte: 10 quadros sem a lab na lista
+  [OK ] quadros SEM a amostragem de ordem Z (dado antigo) nao sao aceitos: falha fechada: 20 quadros
+  [OK ] com -SkipZOrder (dado historico, declarado) so vale o WindowFromPoint: explicito
+  [OK ] mesma janela vista pelas duas fontes: UMA entrada com as duas origens: WindowFromPoint+ordem-Z
+Janela ENTRE a lab e o fundo de teste: a lab tem de preceder o fundo sem NENHUMA janela intermediaria cruzando a regiao
+  [OK ] CODEX: papel de parede ENTRE a lab TOPMOST e o fundo = violacao: 200 de 200 quadros; entre: 200
+  [OK ] CODEX: informa HWND, PID, classe e a origem "entre lab e fundo": 0x7A0010 pid 5555 WindowsForms10.Window.8.app.0.papel [entre-lab-e-fundo]
+  [OK ] janela entre lab e fundo so na leitura DEPOIS de um quadro: acusa 1: 1 de 60
+  [OK ] fundo AUSENTE da ordem Z: nao confiavel (falha fechada): 40 quadros
+  [OK ] fundo ACIMA da lab (ordem invertida): violacao: 40 quadros
+  [OK ] HWND do fundo NAO informado ao verificador: falha fechada: 30 quadros
+  [OK ] CONTROLE: lab, fundo e outra janela ABAIXO do fundo: sem violacao: ordem certa
+  [OK ] com -SkipBackdropOrder (dado sem o fundo, declarado) so valem as janelas ACIMA da lab: explicito
+Test-ZStack (assinatura): uma leitura de SampleZ, a lab precede o fundo sem nada no meio e nada acima
+  [OK ] pilha limpa (lab, fundo, abaixo): ok: ok
+  [OK ] click-through ACIMA da lab: violacao: acima: 0x8F0001
+  [OK ] janela ENTRE lab e fundo: violacao: entre: 0x7A0010
+  [OK ] lab ausente: violacao: lab
+  [OK ] fundo ausente: violacao: fundo
+  [OK ] fundo acima da lab: violacao: ordem
+  [OK ] HWND do fundo 0 (nao informado): violacao: fundo 0
+  [OK ] lista vazia: violacao: vazia
+  [OK ] fundo com o MESMO HWND da lab (erro de quem chama): violacao, nunca aprovacao vazia: BackdropHwnd = LabHwnd
+  [OK ] janela entre lab e fundo so na leitura ANTES de um quadro: acusa 1: 1 de 60
+  [OK ] HWND da lab repetido na lista: a primeira ocorrencia vale e a janela no meio e acusada: lab repetida
+  [OK ] lista com UM elemento (so a lab): fundo ausente: um elemento
+  [OK ] REAL (Codex, ao vivo): so o criterio por quadro aprovaria o inicio em poucos ms: 540 quadros visiveis; inicio 0,027 s <= 0,5 s (o desfoque real so comecou depois da cobertura)
+  [OK ] REAL (Codex, ao vivo): a cobertura e detectada pelo HWND (Inconclusivo): 274 de 540 quadros; HWND 0x180538, PID 24536
+  [OK ] REAL (execucao Lab, sem falha): 0 quadros com outra janela: 537 quadros visiveis verificados
+  [OK ] LIMITE (documentado): cobertura WS_EX_TRANSPARENT NAO e detectada pelo HWND (WindowFromPoint a ignora): 0 quadros afetados de 534; inicio 0,028 s: um falso "<= 500 ms" que este metodo nao evita
+  [OK ] REAL Falha-CoberturaAoMouseTransparente : so o WindowFromPoint NAO ve (0 quadros): 514 quadros visiveis, 0 afetados
+  [OK ] REAL Falha-CoberturaAoMouseTransparente : com a ordem Z, Inconclusivo: 272 de 514 quadros; HWND 0x20712, PID 24044, classe WindowsForms10.Window.8.app.0.2a23731_r10_ad1
+      (sem identidade o criterio por quadro daria inicio 0,044 s; a cobertura e real)
+  [OK ] REAL Falha-CoberturaPapelDeParedeTransparente : so o WindowFromPoint NAO ve (0 quadros): 550 quadros visiveis, 0 afetados
+  [OK ] REAL Falha-CoberturaPapelDeParedeTransparente : com a ordem Z, Inconclusivo: 273 de 550 quadros; HWND 0x6606D0, PID 2644, classe WindowsForms10.Window.8.app.0.1fb31f9_r10_ad1
+      (sem identidade o criterio por quadro daria inicio 1,577 s; a cobertura e real)
+  [OK ] REAL opaca (Codex) em correcao-4: Inconclusivo pelas DUAS origens: 272 de 539; fontes WindowFromPoint+ordem-Z
+  [OK ] REAL Lab em tela livre (com ordem Z): 0 quadros afetados: 532 quadros visiveis
+  [OK ] REAL OtherApp em tela livre (com ordem Z): 0 quadros afetados: 531 quadros visiveis
+  [OK ] REAL Taskbar em tela livre (com ordem Z): 0 quadros afetados: 538 quadros visiveis
+  [OK ] REAL modo Taskbar + click-through: so 5 quadros (a lab TOPMOST passa por cima da cobertura), ainda Inconclusivo: 5 de 519 quadros
+  [OK ] REAL EntreLabEFundo (correcao-5): so "acima da lab" (regra anterior) NAO ve nada: 607 quadros visiveis, 0 afetados
+  [OK ] REAL EntreLabEFundo (correcao-5): com a regra lab -> fundo, Inconclusivo (janela entre): 274 de 607 quadros; HWND 0xAA06C8
+  [OK ] REAL Lab em tela livre (correcao-5, regra lab -> fundo): 0 quadros afetados, fundo sempre presente: 533 quadros visiveis
+  [OK ] REAL OtherApp em tela livre (correcao-5, regra lab -> fundo): 0 quadros afetados, fundo sempre presente: 539 quadros visiveis
+  [OK ] REAL Taskbar em tela livre (correcao-5, regra lab -> fundo): 0 quadros afetados, fundo sempre presente: 534 quadros visiveis
+None: qualquer quadro com o PID do app em primeiro plano torna a captura Inconclusiva
+  [OK ] CODEX: 90 de 660 quadros com o app em primeiro plano: violacao=True, 90 de 660, primeiro em T=0,500 s
+      (filtro ANTIGO, so quadros com T >= tFocus: 0 quadro(s) do app: nao acusaria nada)
+  [OK ] o filtro antigo nao pegava este caso (regressao real): 0
+  [OK ] um unico quadro basta: 1 quadro
+  [OK ] nenhum quadro do app: sem violacao: 0 de 570
+  [OK ] sem quadros: sem violacao (a ausencia de quadros e tratada a parte): vazio
+APROVADO
+### exit=0
+
+### powershell -File scripts/poc/2.1.3/test-blur-signature.ps1
+B1: assinatura do desfoque (sinteticos)
+  [OK ] desfoque sigma=15 + tinta 60% + granulado 1,5 (tipo Acrilico): APROVA, esperado APROVA
+  [OK ] desfoque sigma=6 sem tinta (tipo blur, estado 3): APROVA, esperado APROVA
+  [OK ] CONTROLE sem efeito: REPROVA, esperado REPROVA | frequencia: razao 4 px 100,0%, 32 px 100,0%; fina/grossa = 1,00; exigido <= 0,5 e grossa >= 2% | borda: degrau valido: 1 (normal) e 1 (invertido) de 1; menor largura 10-90%: 0,8 px e 0,8 px; exigido >= 1 valido e largura >= 8 px | diferencial: diferencial (normal - invertido)/2: degrau valido 1 de 1; amplitude 255,0; largura 10-90% 0,8 px; exigido >= 1 valido, amplitude >= 10 com o sinal do fundo e largura >= 8 px
+  [OK ] CONTROLE somente tinta 60% (o falso sucesso do Codex): REPROVA, esperado REPROVA | frequencia: razao 4 px 40,0%, 32 px 40,0%; fina/grossa = 1,00; exigido <= 0,5 e grossa >= 2% | borda: degrau valido: 1 (normal) e 1 (invertido) de 1; menor largura 10-90%: 0,8 px e 0,8 px; exigido >= 1 valido e largura >= 8 px | diferencial: diferencial (normal - invertido)/2: degrau valido 1 de 1; amplitude 102,0; largura 10-90% 0,8 px; exigido >= 1 valido, amplitude >= 10 com o sinal do fundo e largura >= 8 px
+  [OK ] CONTROLE somente tinta 60% + granulado: REPROVA, esperado REPROVA | frequencia: razao 4 px 40,4%, 32 px 46,3%; fina/grossa = 0,87; exigido <= 0,5 e grossa >= 2% | borda: degrau valido: 1 (normal) e 1 (invertido) de 1; menor largura 10-90%: 0,8 px e 0,8 px; exigido >= 1 valido e largura >= 8 px | diferencial: diferencial (normal - invertido)/2: degrau valido 1 de 1; amplitude 102,0; largura 10-90% 0,8 px; exigido >= 1 valido, amplitude >= 10 com o sinal do fundo e largura >= 8 px
+  [OK ] CONTROLE somente tinta 90%: REPROVA, esperado REPROVA | frequencia: razao 4 px 10,0%, 32 px 10,0%; fina/grossa = 1,00; exigido <= 0,5 e grossa >= 2% | borda: degrau valido: 1 (normal) e 1 (invertido) de 1; menor largura 10-90%: 0,8 px e 0,8 px; exigido >= 1 valido e largura >= 8 px | diferencial: diferencial (normal - invertido)/2: degrau valido 1 de 1; amplitude 25,5; largura 10-90% 0,8 px; exigido >= 1 valido, amplitude >= 10 com o sinal do fundo e largura >= 8 px
+  [OK ] CONTROLE tinta opaca 100%: REPROVA, esperado REPROVA | frequencia: razao 4 px 0,0%, 32 px 0,0%; fina/grossa = indefinido; exigido <= 0,5 e grossa >= 2% | borda: degrau valido: 0 (normal) e 0 (invertido) de 1; menor largura 10-90%: n/d px e n/d px; exigido >= 1 valido e largura >= 8 px | inversao: 0 de 0 bordas validas nao acompanharam a inversao do fundo (sinal esperado e |A_inv|/|A| em [0,5; 2]) | diferencial: diferencial (normal - invertido)/2: degrau valido 0 de 1; amplitude 0,0; largura 10-90% n/d px; exigido >= 1 valido, amplitude >= 10 com o sinal do fundo e largura >= 8 px
+  [OK ] CONTROLE opaco com granulado (ignora o fundo): REPROVA, esperado REPROVA | borda: degrau valido: 0 (normal) e 0 (invertido) de 1; menor largura 10-90%: n/d px e n/d px; exigido >= 1 valido e largura >= 8 px | inversao: 0 de 0 bordas validas nao acompanharam a inversao do fundo (sinal esperado e |A_inv|/|A| em [0,5; 2]) | diferencial: diferencial (normal - invertido)/2: degrau valido 0 de 1; amplitude 0,0; largura 10-90% n/d px; exigido >= 1 valido, amplitude >= 10 com o sinal do fundo e largura >= 8 px
+      (a) sozinha aprovaria o opaco com granulado? razoes 0,8% / 2,3% / 6,7%
+  [OK ] CONTROLE desfoque congelado (nao inverte): REPROVA, esperado REPROVA | inversao: 1 de 1 bordas validas nao acompanharam a inversao do fundo (sinal esperado e |A_inv|/|A| em [0,5; 2]) | diferencial: diferencial (normal - invertido)/2: degrau valido 0 de 1; amplitude 0,0; largura 10-90% n/d px; exigido >= 1 valido, amplitude >= 10 com o sinal do fundo e largura >= 8 px
+  [OK ] CONTROLE B1.1: tinta 85% + textura alternada + reflexo fixo (caso do Codex): REPROVA, esperado REPROVA | borda: degrau valido: 1 (normal) e 1 (invertido) de 1; menor largura 10-90%: 1,1 px e 0,6 px; exigido >= 1 valido e largura >= 8 px | diferencial: diferencial (normal - invertido)/2: degrau valido 1 de 1; amplitude 38,3; largura 10-90% 0,8 px; exigido >= 1 valido, amplitude >= 10 com o sinal do fundo e largura >= 8 px
+      (a) True | (b) False | (c) True | (d) False
+      (a)-(c) sem (d) aprovariam este caso? False  (se "False", a reconstrucao ja cai em (b)/(c): ver limite em Get-Fixed)
+  [OK ] CONTROLE B1.1: textura fixa SEM tinta: REPROVA, esperado REPROVA | frequencia: razao 4 px 100,0%, 32 px 116,7%; fina/grossa = 0,86; exigido <= 0,5 e grossa >= 2% | borda: degrau valido: 1 (normal) e 1 (invertido) de 1; menor largura 10-90%: 0,8 px e 0,8 px; exigido >= 1 valido e largura >= 8 px | diferencial: diferencial (normal - invertido)/2: degrau valido 1 de 1; amplitude 255,0; largura 10-90% 0,8 px; exigido >= 1 valido, amplitude >= 10 com o sinal do fundo e largura >= 8 px
+  [OK ] CONTROLE B1.1: tinta 60% + textura fixa + granulado: REPROVA, esperado REPROVA | frequencia: razao 4 px 40,4%, 32 px 62,6%; fina/grossa = 0,65; exigido <= 0,5 e grossa >= 2% | borda: degrau valido: 1 (normal) e 1 (invertido) de 1; menor largura 10-90%: 0,9 px e 0,7 px; exigido >= 1 valido e largura >= 8 px | diferencial: diferencial (normal - invertido)/2: degrau valido 1 de 1; amplitude 102,0; largura 10-90% 0,8 px; exigido >= 1 valido, amplitude >= 10 com o sinal do fundo e largura >= 8 px
+  [OK ] desfoque sigma=15 + tinta 60% + granulado + textura fixa (diferencial cancela a textura): APROVA, esperado APROVA
+      diferencial do caso do Codex: largura 10-90% = 0,8 px (limiar 8 px)
+  [OK ] sem perfis (sem diferencial): REPROVA, esperado REPROVA | diferencial: perfis normal/invertido ausentes ou de tamanhos diferentes: sem perfil diferencial
+  [OK ] sem degrau medido: REPROVA, esperado REPROVA | borda: degrau valido: 0 (normal) e 0 (invertido) de 0; menor largura 10-90%: n/d px e n/d px; exigido >= 1 valido e largura >= 8 px | inversao: 0 de 0 bordas validas nao acompanharam a inversao do fundo (sinal esperado e |A_inv|/|A| em [0,5; 2]) | diferencial: diferencial (normal - invertido)/2: degrau valido 0 de 0; amplitude n/d; largura 10-90% n/d px; exigido >= 1 valido, amplitude >= 10 com o sinal do fundo e largura >= 8 px
+  [OK ] razao NaN: REPROVA, esperado REPROVA | frequencia: razoes ausentes ou invalidas
+Reais (docs/poc/2.1.3-dados/correcao-codex): mesma funcao sobre os perfis medidos
+  [OK ] REAL Lab: APROVA, esperado APROVA
+  [OK ] REAL OtherApp: APROVA, esperado APROVA
+  [OK ] REAL Taskbar: APROVA, esperado APROVA
+  [OK ] REAL Controle-SemEfeito: REPROVA, esperado REPROVA | frequencia: razao 4 px 100,0%, 32 px 100,0%; fina/grossa = 1,00; exigido <= 0,5 e grossa >= 2% | borda: degrau valido: 1 (normal) e 1 (invertido) de 1; menor largura 10-90%: 0,8 px e 0,8 px; exigido >= 1 valido e largura >= 8 px | diferencial: diferencial (normal - invertido)/2: degrau valido 1 de 1; amplitude 255,0; largura 10-90% 0,8 px; exigido >= 1 valido, amplitude >= 10 com o sinal do fundo e largura >= 8 px
+  [OK ] REAL Controle-SoTinta: REPROVA, esperado REPROVA | frequencia: razao 4 px 40,0%, 32 px 40,0%; fina/grossa = 1,00; exigido <= 0,5 e grossa >= 2% | borda: degrau valido: 1 (normal) e 1 (invertido) de 1; menor largura 10-90%: 0,8 px e 0,8 px; exigido >= 1 valido e largura >= 8 px | diferencial: diferencial (normal - invertido)/2: degrau valido 1 de 1; amplitude 102,0; largura 10-90% 0,8 px; exigido >= 1 valido, amplitude >= 10 com o sinal do fundo e largura >= 8 px
+APROVADO
+### exit=0
+
+### powershell -File scripts/poc/2.1.3/fase3/test-fase3-grupos.ps1
+Get-Fase3Group: so o grupo 3 sustenta "persiste fora do foco"
+  [OK ] antes da aplicacao e grupo 1, mesmo com tudo "perfeito": outro em foco, regiao descoberta, mas o efeito ainda nao tinha sido aplicado
+  [OK ] a propria janela em foco e grupo 2 (nao e "fora do foco"): fg = janela medida
+  [OK ] outro HWND confirmado + regiao descoberta = grupo 3: fundo de teste em foco, HWND no ponto = a janela
+  [OK ] CONTROLE: barra de tarefas em foco + descoberta = grupo 3: Shell_TrayWnd
+  [OK ] CONTROLE: outro HWND em foco mas regiao COBERTA (HWND no ponto = o fundo) = grupo 4: o caso TA1 da run7: SEM EFEITO medido sob o fundo de teste
+  [OK ] CONTROLE: HWND no ponto nao registrado (CSVs antigos) = grupo 4: sem registro nao ha identidade
+  [OK ] CONTROLE: primeiro plano nao confirmado como outra janela = grupo 4: HWND desconhecido em foco
+  [OK ] CONTROLE: primeiro plano nao registrado = grupo 4: sem fg
+  [OK ] CONTROLE: janela medida desconhecida (SelfHwnds vazio) nunca e grupo 3: sem identidade da janela
+Test-Fase3Applied: medicoes anteriores a aplicacao
+  [OK ] B1 (~apply4 antes de exibir): aplicado ja no primeiro passo medido (show): steps: ~apply4, show
+  [OK ] B2 (~show, apply4): o passo apply4 medido, com ret_api=1, ja e DEPOIS de aplicar: apply4 ret_api=1
+  [OK ] B2: o mesmo passo SEM ret_api nao e aplicado (desconhecido): sem retorno
+  [OK ] N2: fg-self ANTES do apply4 = nao aplicado: steps: ~show, fg-self, apply4
+  [OK ] N2: depois do apply4 (ret_api=1) = aplicado: apply4 ret_api=1
+  [OK ] TA1 (--glass-lab-acrylic): aplicado desde a criacao: set_effects antes de exibir
+  [OK ] TB1 (--glass-lab, SWCA de fora): fg-other ANTES do apply4 = nao aplicado: steps: fg-other, apply4
+  [OK ] D2: fg-other antes do apply4 (so dwmbb) = nao aplicado: DwmEnableBlurBehindWindow nao e o efeito pedido
+Analise dos CSVs historicos (fase3-reclassificado.csv gerado em pasta temporaria)
+  [OK ] todas as sequencias de passos conferem com a tabela de cenarios: 295 medicoes
+  [OK ] fase3-reclassificado.csv regenerado e IDENTICO byte a byte ao publicado: 00B4904A40B62F9B
+  [OK ] fase3-contagens.txt regenerado e IDENTICO byte a byte ao publicado: 6FCED03A1016910D
+  [OK ] nenhuma medicao historica com aplicacao desconhecida: 0 de 295
+  [OK ] contagens historicas 33/46/57/159: 33/46/57/159
+  [OK ] nenhuma medicao anterior a aplicacao aparece como DESFOQUE ou PARCIAL: 33 medicoes no grupo 1, todas ANTES-DA-APLICACAO
+  [OK ] o classificador antigo chamava 11 delas de DESFOQUE/PARCIAL (defeito reproduzido): 11 (DESFOQUE 8, PARCIAL 3)
+  [OK ] grupo 3 so existe onde o HWND no ponto foi registrado (run7 em diante): 57 medicoes; runs: run7-prova-de-cobertura, run8-lab-topmost-L, run8-lab-topmost-M, run8-lab-topmost-Q, run8-lab-topmost-TA, run8-lab-topmost-TB, run8-lab-topmost-TC, run9-lab-noactivate
+  [OK ] todo grupo 3 tem o HWND no ponto = a janela medida e o primeiro plano = outro HWND: conferido linha a linha
+  [OK ] nenhum SEM EFEITO no grupo 3 e todos os SEM EFEITO fora do grupo 3 sao nao-afirmaveis: grupo 3: DESFOQUE 57
+  [OK ] CONTROLE: TA1 da run7 (lab coberta pelo fundo) NAO e grupo 3: grupos: 4,4
+  [OK ] CONTROLE: as janelas nativas de run2/run3/run4 (sem HWND no ponto) nao sustentam "persiste fora do foco": 78 medicoes, 0 no grupo 3
+ret_api: o retorno da aplicacao e respeitado; sequencia incompleta/divergente = aplicacao DESCONHECIDA
+  [OK ] CONTROLE: apply4 com ret_api=1 -> G1, G3, G3, G3: 1,3,3,3
+  [OK ] CODEX: apply4 com ret_api=0 = nao aplicado: nada vira G3 nem DESFOQUE: 1/ANTES-DA-APLICACAO/False 1/ANTES-DA-APLICACAO/False 1/ANTES-DA-APLICACAO/False 1/ANTES-DA-APLICACAO/False
+  [OK ] CODEX: CSV interrompido de D2 = aplicacao desconhecida, nunca DESFOQUE/PARCIAL nem G3: 4/APLICACAO-DESCONHECIDA/desconhecido
+  [OK ] CSV interrompido em 3 de 4 linhas: todas desconhecidas: 3 linhas
+  [OK ] coluna ret_api VAZIA numa linha apply: desconhecida (nao e retorno 0 nem 1): 1/ANTES-DA-APLICACAO/False 4/APLICACAO-DESCONHECIDA/desconhecido 4/APLICACAO-DESCONHECIDA/desconhecido 4/APLICACAO-DESCONHECIDA/desconhecido
+  [OK ] coluna ret_api AUSENTE: linhas do apply em diante desconhecidas: 1/ANTES-DA-APLICACAO/False 4/APLICACAO-DESCONHECIDA/desconhecido 4/APLICACAO-DESCONHECIDA/desconhecido 4/APLICACAO-DESCONHECIDA/desconhecido
+  [OK ] ret_api nao numerico: desconhecida: erro
+  [OK ] a armadilha do PowerShell existe: 0 -eq "" e True: 0 -eq "" = True (por isso a vacuidade e testada com IsNullOrWhiteSpace)
+  [OK ] sequencia DIVERGENTE da tabela: aplicacao desconhecida: desconhecido,desconhecido,desconhecido,desconhecido
+  [OK ] cenario fora da tabela: desconhecida, nunca G3: desconhecido,desconhecido,desconhecido,desconhecido
+APROVADO
+### exit=0
+
+### powershell -File scripts/poc/2.1.3/test-evidence-json.ps1
+Gerador: nunca escreve Infinity/NaN; o desfoque nao atingido vira null com motivo
+  [OK ] sem Infinity/NaN no texto: texto gerado
+  [OK ] parser estrito (Python) aceita: True
+  [OK ] parser estrito (Node) aceita: True
+  [OK ] valores nao finitos viraram null: 5 nulls (a, b, c, e[1], f.g)
+  [OK ] valores finitos preservados: 1.5
+  [OK ] campos do desfoque nao atingido: null + indicador + motivo: {"visibleToBlurSec":null,"blurReached":false,"blurNotReachedReason":"o desfoque nunca se manteve ate o fim da captura (ou nao houve quadro visivel); null, nunca Infinity"}
+  [OK ] campos com inicio medido: {"visibleToBlurSec":0.273,"blurReached":true,"blurNotReachedReason":null}
+null NUNCA passa numa comparacao de limite (em PowerShell, $null -le 0.5 e True)
+  [OK ] a armadilha existe: $null -le 0.5 = True
+  [OK ] Test-OnsetWithinLimit $null = False: null
+  [OK ] Test-OnsetWithinLimit NaN = False: NaN
+  [OK ] Test-OnsetWithinLimit +Inf = False: +Inf
+  [OK ] Test-OnsetWithinLimit string vazia = False: vazio
+  [OK ] Test-OnsetWithinLimit 0,273 = True: dentro
+  [OK ] Test-OnsetWithinLimit 0,6 = False: fora
+  [OK ] Test-OnsetWithinLimit exatamente no limite = True: 0,5
+  [OK ] null lido de um result.json nao passa: ConvertFrom-Json
+Sanitizador: rejeita NaN, Infinity e -Infinity (parser estrito)
+  [OK ] -Source rejeita Infinity (exit 1, nada gravado): exit=1, gravou=False
+  [OK ] -Verify rejeita uma arvore com Infinity: exit=1
+  [OK ] -Source rejeita NaN (exit 1, nada gravado): exit=1, gravou=False
+  [OK ] -Verify rejeita uma arvore com NaN: exit=1
+  [OK ] -Source rejeita -Infinity (exit 1, nada gravado): exit=1, gravou=False
+  [OK ] -Verify rejeita uma arvore com -Infinity: exit=1
+  [OK ] CONTROLE: null e a palavra Infinity dentro de string sao aceitos: exit=0
+Evidencias publicadas: todo .json passa no parser estrito
+  [OK ] Python estrito: nenhum .json invalido: 80 arquivos; invalidos: 
+  [OK ] Node estrito: nenhum .json invalido: 80 arquivos; invalidos: 
+APROVADO
+### exit=0
+
+### powershell -File scripts/poc/2.1.3/test-zorder.ps1
+CountsAsCover (predicado puro): cloaked, tamanho zero, oculta e fora da regiao nao contam
+  [OK ] visivel e cruzando conta: cruza
+  [OK ] cloaked (DWMWA_CLOAKED != 0) nao conta: cloaked=1
+  [OK ] cloaked 2 e 4 (shell/herdado) tambem nao contam: cloaked=2,4
+  [OK ] tamanho zero (largura) nao conta: w=0
+  [OK ] tamanho zero (altura) nao conta: h=0
+  [OK ] oculta nao conta: invisivel
+  [OK ] retangulo que apenas TOCA a borda da regiao nao conta: encosta
+  [OK ] retangulo 1 px dentro conta: cruza por 1 px
+  [OK ] retangulo totalmente fora nao conta: fora
+SampleZ com janelas reais (todas TOPMOST, criadas na ordem: below, lab, depois as de cima)
+  [OK ] a lab aparece na lista da ordem Z: lab encontrada
+  [OK ] janela opaca acima da lab, cruzando: listada: HWND 0xCA056E
+  [OK ] janela CLICK-THROUGH acima da lab: listada: HWND 0xF8031A
+  [OK ] PROVA: o WindowFromPoint NAO ve a click-through (devolve a lab ou outra abaixo): no ponto 430,390: 0x13E06C2 (a click-through e 0xF8031A)
+  [OK ] janela em camada com ALFA 0 acima da lab: listada (conservador): Opacity=0
+  [OK ] janela FORA da regiao: nao listada: fora
+  [OK ] janela oculta: nao listada: invisivel
+  [OK ] janela que so TOCA a borda da regiao: nao listada: encosta em x=500
+  [OK ] janela ABAIXO da lab: nao esta entre as de cima: abaixo
+  [OK ] a janela abaixo continua na lista completa, depois da lab: lista completa
+  [OK ] a entrada traz PID, classe e estilo estendido: pid 3040, classe WindowsForms10.Window.8.app.0.30ebffa_r10_ad1, ex 0x80900A8
+  [OK ] o retangulo e o REAL (extended frame bounds), dentro de 1 px do pedido: L=400 R=460
+Cloaked real (DWMWA_CLOAK em janela propria; pode ser recusado pelo sistema)
+  [OK ] janela cloaked de verdade: nao listada: cloaked
+HRESULT de DWMWA_CLOAKED: leitura que FALHA = janela potencialmente cobrindo (conservador)
+  [OK ] FALHA INJETADA (hr=E_FAIL, valor lixo 1): a janela opaca acima da lab CONTINUA listada: 1 entrada(s)
+  [OK ] FALHA INJETADA: a entrada marca a leitura de cloaked como desconhecida: CloakUnknown=True
+  [OK ] FALHA INJETADA: a lab continua na lista (a regra so amplia a cobertura): lab
+  [OK ] FALHA INJETADA com valor 0: listada e marcada como desconhecida: valor 0
+  [OK ] FALHA INJETADA sobre janela realmente cloaked: listada (nao se sabe que esta oculta): cloaked + leitura falhando
+  [OK ] CONTROLE: a mesma janela cloaked, leitura OK: nao listada: cloaked
+  [OK ] CONTROLE sem injecao: nenhuma entrada marcada como desconhecida: 8 entradas
+Custo por chamada da amostragem
+  [OK ] uma amostragem custa bem menos que um quadro (~5,6 ms): 0,215 ms por chamada (8 janelas de topo na lista)
+APROVADO
+### exit=0
+
+### cargo fmt --all -- --check
+### exit=0
+### cargo clippy --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.63s
+### exit=0
+### cargo test
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.47s
+     Running unittests src\lib.rs (target\debug\build\liquid-glass-windows/432e3e03373f5312\out\liquid_glass_windows_lib-432e3e03373f5312.exe)
+
+running 19 tests
+test experiments::acrylic::tests::applies_on_windows_10_with_transparency_enabled ... ok
+test experiments::acrylic::tests::build_is_checked_before_transparency ... ok
+test experiments::acrylic::tests::build_number_accepts_only_a_decimal_reg_sz ... ok
+test experiments::acrylic::tests::enable_transparency_rejects_wrong_type_or_shape ... ok
+test experiments::acrylic::tests::flag_must_match_exactly_after_the_executable ... ok
+test experiments::acrylic::tests::enable_transparency_accepts_only_a_well_formed_dword ... ok
+test experiments::acrylic::tests::effects_config_is_acrylic_with_dark_tint ... ok
+test experiments::acrylic::tests::env_var_only_accepts_exact_one ... ok
+test experiments::acrylic::tests::falls_back_on_unsupported_builds ... ok
+test experiments::acrylic::tests::falls_back_when_transparency_is_off_or_unknown ... ok
+test experiments::acrylic::tests::enable_transparency_rejects_ambiguous_or_foreign_lines ... ok
+test experiments::acrylic::tests::parses_reg_query_output ... ok
+test experiments::glass_lab::tests::detects_flag_after_executable_path ... ok
+test experiments::glass_lab::tests::ignores_missing_or_different_flag ... ok
+test experiments::glass_lab::tests::mode_acrylic_by_flag_or_by_env_with_glass_lab ... ok
+test experiments::glass_lab::tests::ignores_flag_in_executable_position ... ok
+test experiments::glass_lab::tests::mode_plain_keeps_the_2_1_2_behavior ... ok
+test experiments::glass_lab::tests::mode_without_flags_is_closed_even_with_env ... ok
+test experiments::acrylic::tests::real_system_reads_do_not_panic_and_are_consistent ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src\main.rs (target\debug\build\liquid-glass-windows/2caa4d1ce3df25ea\out\liquid_glass_windows-2caa4d1ce3df25ea.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests liquid_glass_windows_lib
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+### exit=0

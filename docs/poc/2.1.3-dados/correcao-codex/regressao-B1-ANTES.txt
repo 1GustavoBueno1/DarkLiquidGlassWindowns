@@ -1,0 +1,20 @@
+B1: assinatura do desfoque (sinteticos)
+  [OK ] desfoque sigma=15 + tinta 60% + granulado 1,5 (tipo Acrilico): APROVA, esperado APROVA
+  [ERRO] desfoque sigma=6 sem tinta (tipo blur, estado 3): REPROVA, esperado APROVA
+  [OK ] CONTROLE sem efeito: REPROVA, esperado REPROVA
+  [ERRO] CONTROLE somente tinta 60% (o falso sucesso do Codex): APROVA, esperado REPROVA
+  [ERRO] CONTROLE somente tinta 60% + granulado: APROVA, esperado REPROVA
+  [ERRO] CONTROLE somente tinta 90%: APROVA, esperado REPROVA
+  [ERRO] CONTROLE tinta opaca 100%: APROVA, esperado REPROVA
+  [ERRO] CONTROLE opaco com granulado (ignora o fundo): APROVA, esperado REPROVA
+      (a) sozinha aprovaria o opaco com granulado? razoes 0,8% / 2,3% / 6,7%
+  [ERRO] CONTROLE desfoque congelado (nao inverte): APROVA, esperado REPROVA
+  [ERRO] sem degrau medido: APROVA, esperado REPROVA
+  [OK ] razao NaN: REPROVA, esperado REPROVA
+Reais (docs/poc/2.1.3-dados/correcao-codex): mesma funcao sobre os perfis medidos
+  [----] Lab: dados nao versionados (ignorado)
+  [----] OtherApp: dados nao versionados (ignorado)
+  [----] None: dados nao versionados (ignorado)
+  [----] controle-SemEfeito: dados nao versionados (ignorado)
+  [----] controle-SoTinta: dados nao versionados (ignorado)
+REPROVADO: 8 expectativa(s)

@@ -1,0 +1,28 @@
+{
+    "scenario":  "C",
+    "runToken":  "d01b8fd708bb4c8fba93967b6af05b54",
+    "status":  "Sucesso",
+    "exitCode":  0,
+    "identityFailure":  false,
+    "reasons":  [
+
+                ],
+    "startedAt":  "2026-12-15T13:28:17.2171885-03:00",
+    "endedAt":  "2026-12-15T13:39:22.4447354-03:00",
+    "expectedSamples":  300,
+    "collectedSamples":  300,
+    "intervalSec":  2,
+    "maxGapSec":  2.665,
+    "pdhErrorCount":  149,
+    "gpuListErrorCount":  0,
+    "app":  {
+                "pid":  17928,
+                "creationTime":  134418256342472825,
+                "imagePath":  "<usuario>\\Documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe"
+            },
+    "dwmPid":  12264,
+    "criteria":  "métricas obrigatórias: 100% das amostras previstas válidas; gpu3d_system informativa",
+    "invalidatedAfterCollection":  {
+
+                                   }
+}
