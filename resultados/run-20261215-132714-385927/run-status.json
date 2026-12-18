@@ -1,0 +1,62 @@
+﻿{
+    "runId":  "20261215-132714-385927",
+    "exitCode":  0,
+    "executionStatus":  "Sucesso",
+    "collectionExitCode":  0,
+    "cleanupExitCode":  0,
+    "reportingExitCode":  0,
+    "reportingFailures":  [
+
+                          ],
+    "aborted":  null,
+    "scenarios":  [
+                      {
+                          "scenario":  "C",
+                          "status":  "Sucesso",
+                          "reasons":  [
+
+                                      ],
+                          "runToken":  "d01b8fd708bb4c8fba93967b6af05b54",
+                          "measureExit":  0,
+                          "zOrderAttempts":  [
+
+                                             ],
+                          "zChecksDuringCollection":  0,
+                          "zViolationsDuringCollection":  0,
+                          "zMaxCheckGapMs":  null,
+                          "cleanup":  [
+                                          {
+                                              "label":  "C-app",
+                                              "pid":  17928,
+                                              "method":  "WM_CLOSE",
+                                              "exitCode":  0,
+                                              "leftover":  [
+
+                                                           ]
+                                          }
+                                      ]
+                      }
+                  ],
+    "finalCleanup":  [
+                         {
+                             "label":  "C-app",
+                             "scenario":  "C",
+                             "pid":  17928,
+                             "creationTime":  134418256342472825,
+                             "image":  "C:\\Users\\Gustavo\\Documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 17928 encerrado (código 0)"
+                         },
+                         {
+                             "label":  "measure-C",
+                             "scenario":  "C",
+                             "pid":  9300,
+                             "creationTime":  134418256950698785,
+                             "image":  "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 9300 encerrado (código 0)"
+                         }
+                     ]
+}

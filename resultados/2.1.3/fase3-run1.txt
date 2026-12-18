@@ -1,0 +1,102 @@
+fase 3: build=19045 EnableTransparency=1; saida em C:\Users\Gustavo\documents\liquid-glass-windows\resultados\2.1.3\fase3-run1
+== B1 barra,  aplica OCULTA acrilico4
+   show         DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk= quadros 217 desfocados 100% 
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=False quadros 301 desfocados 100% 
+   fg-taskbar   DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=True quadros 243 desfocados 100% 
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=False quadros 303 desfocados 100% 
+   quadros visiveis 1072 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+== B2 barra,  aplica VISIVEL acrilico4
+   apply4       DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk= quadros 216 desfocados 100% (SWCA 0.02 ms ret=1)
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=False quadros 298 desfocados 100% 
+   fg-taskbar   DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=True quadros 240 desfocados 100% 
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=False quadros 298 desfocados 100% 
+   quadros visiveis 1059 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+== B3 barra,  aplica OCULTA blur3
+   show         DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk= quadros 221 desfocados 100% 
+   fg-other     DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk=False quadros 296 desfocados 100% 
+   fg-taskbar   DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk=True quadros 238 desfocados 100% 
+   fg-other     DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk=False quadros 299 desfocados 100% 
+   quadros visiveis 1058 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+== B4 barra,  aplica VISIVEL blur3
+   apply3       DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk= quadros 220 desfocados 100% (SWCA 0.02 ms ret=1)
+   fg-other     DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk=False quadros 302 desfocados 100% 
+   fg-taskbar   DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk=True quadros 238 desfocados 100% 
+   fg-other     DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk=False quadros 301 desfocados 100% 
+   quadros visiveis 1065 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+== N1 comum,  OCULTA acrilico4, ativa->desativa
+   showact      DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk= quadros 220 desfocados 100% 
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=False quadros 299 desfocados 100% 
+   fg-self      DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=False quadros 301 desfocados 100% 
+   fg-taskbar   DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=True quadros 242 desfocados 100% 
+   quadros visiveis 1065 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+== N2 comum,  VISIVEL acrilico4, ativa->desativa
+   fg-self      DESFOQUE       razoes 0%/0%/0%       lum 231%  accent=-1 fgOk=False quadros 309 desfocados 100% 
+   apply4       DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk= quadros 217 desfocados 100% (SWCA 0.01 ms ret=1)
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=False quadros 299 desfocados 100% 
+   fg-self      DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=False quadros 308 desfocados 100% 
+   fg-taskbar   DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=True quadros 241 desfocados 100% 
+   quadros visiveis 1382 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+== N3 comum,  OCULTA acrilico4, nunca ativa
+   show         DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk= quadros 218 desfocados 100% 
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=False quadros 300 desfocados 100% 
+   fg-taskbar   DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=True quadros 240 desfocados 100% 
+   quadros visiveis 761 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+== N4 comum,  OCULTA blur3, ativa->desativa
+   showact      DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk= quadros 225 desfocados 100% 
+   fg-other     DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk=False quadros 299 desfocados 100% 
+   fg-self      DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk=False quadros 307 desfocados 100% 
+   fg-taskbar   DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk=True quadros 240 desfocados 100% 
+   quadros visiveis 1074 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+== N5 comum,  VISIVEL blur3, ativa->desativa
+   fg-self      DESFOQUE       razoes 0%/0%/0%       lum 231%  accent=-1 fgOk=False quadros 309 desfocados 100% 
+   apply3       DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk= quadros 220 desfocados 100% (SWCA 0.02 ms ret=1)
+   fg-other     DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk=False quadros 299 desfocados 100% 
+   fg-self      DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk=False quadros 310 desfocados 100% 
+   fg-taskbar   DESFOQUE       razoes 0%/1%/24%      lum 282%  accent=-1 fgOk=True quadros 242 desfocados 100% 
+   quadros visiveis 1386 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+== R1 barra, OCULTA acrilico4 + reaplica em foco
+   show         DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk= quadros 217 desfocados 100% 
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=False quadros 299 desfocados 100% 
+   fg-taskbar   DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=True quadros 242 desfocados 100% 
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=False quadros 298 desfocados 100% 
+   reaplicacoes em evento de foco: 0 chamadas, media 0,00 ms, max 0,00 ms
+   quadros visiveis 1060 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+== R2 comum, OCULTA acrilico4 + reaplica em foco
+   showact      DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk= quadros 219 desfocados 100% 
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=False quadros 300 desfocados 100% 
+   fg-self      DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=False quadros 307 desfocados 100% 
+   fg-taskbar   DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=True quadros 242 desfocados 100% 
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 309%  accent=-1 fgOk=False quadros 300 desfocados 100% 
+   reaplicacoes em evento de foco: 1 chamadas, media 0,01 ms, max 0,01 ms
+   quadros visiveis 1373 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+== TA1 lab set_effects (caminho A), foco -> outro
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk=False quadros 299 desfocados 100% 
+   fg-taskbar   DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk=True quadros 238 desfocados 100% 
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk=False quadros 302 desfocados 100% 
+   quadros visiveis 864 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+== TA2 lab set_effects, ativa, depois desativa
+   fg-self      DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk=False quadros 298 desfocados 100% 
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk=False quadros 301 desfocados 100% 
+   fg-self      DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk=False quadros 300 desfocados 100% 
+   fg-taskbar   DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk=True quadros 242 desfocados 100% 
+   quadros visiveis 1167 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+== TB1 lab SWCA de fora (caminho B) com foco fora
+   fg-other     SEM EFEITO     razoes 100%/100%/100% lum 100%  accent=-1 fgOk=False quadros 299 desfocados 0% 
+   apply4       DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk= quadros 217 desfocados 100% (SWCA 0.01 ms ret=1)
+   fg-taskbar   DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk=True quadros 241 desfocados 100% 
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk=False quadros 300 desfocados 100% 
+   quadros visiveis 1107 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+== TB2 lab SWCA de fora com a lab ativa, depois sai
+   fg-self      SEM EFEITO     razoes 100%/100%/100% lum 100%  accent=-1 fgOk=False quadros 299 desfocados 0% 
+   apply4       DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk= quadros 217 desfocados 100% (SWCA 0.01 ms ret=1)
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk=False quadros 300 desfocados 100% 
+   fg-self      DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk=False quadros 303 desfocados 100% 
+   fg-taskbar   DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk=True quadros 241 desfocados 100% 
+   quadros visiveis 1412 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+== TC1 lab set_effects + reaplica de fora apos sumir
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk=False quadros 300 desfocados 100% 
+   apply4       DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk= quadros 220 desfocados 100% (SWCA 0.01 ms ret=1)
+   fg-taskbar   DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk=True quadros 239 desfocados 100% 
+   fg-other     DESFOQUE       razoes 1%/3%/8%       lum 78%   accent=-1 fgOk=False quadros 300 desfocados 100% 
+   quadros visiveis 1087 (~178/s); maior sequencia SEM desfoque depois do 1o desfoque: 0 quadros (~0 ms)
+processos do app restantes: 0. Resultados: C:\Users\Gustavo\documents\liquid-glass-windows\resultados\2.1.3\fase3-run1\fase3-resultados.csv

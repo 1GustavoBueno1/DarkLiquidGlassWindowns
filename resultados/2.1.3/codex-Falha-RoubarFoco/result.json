@@ -1,0 +1,45 @@
+﻿{
+    "startedAt":  "2026-12-15T22:59:55.8529462-03:00",
+    "expect":  "Acrylic",
+    "control":  "Nenhum",
+    "injectedFault":  "RoubarFoco",
+    "exe":  "C:\\Users\\Gustavo\\documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe",
+    "checks":  [
+                   {
+                       "name":  "referencia nao menciona acrylic",
+                       "ok":  true,
+                       "detail":  "saida: \u0027\u0027"
+                   },
+                   {
+                       "name":  "referencia valida (contraste dentro de 25% do esperado pelo padrao)",
+                       "ok":  true,
+                       "detail":  "periodo 4 px: contraste 126,48, lum 45,9 | periodo 12 px: contraste 42,84, lum 45,1 | periodo 32 px: contraste 14,28, lum 45,1"
+                   },
+                   {
+                       "name":  "referencia: degrau nitido e acompanha a inversao do fundo",
+                       "ok":  true,
+                       "detail":  "normal [63:255/0,8px]"
+                   }
+               ],
+    "build":  19045,
+    "enableTransparency":  1,
+    "referenceEdgesNormal":  {
+                                 "index":  63,
+                                 "sign":  1,
+                                 "amp":  255,
+                                 "width":  0.79999999999999716
+                             },
+    "referenceEdgesInverted":  {
+                                   "index":  63,
+                                   "sign":  -1,
+                                   "amp":  -255,
+                                   "width":  0.79999999999999716
+                               },
+    "foregroundExpected":  "HWND 0xB70572 (PID 21444, titulo \u0027Glass Lab — PoC 2.1.2 (experimental)\u0027)",
+    "foregroundDuringPhase2":  "hwnd=10880304 classe=WindowsForms10.Window.8.app.0.ab05f7_r10_ad1 pid=22104",
+    "inconclusiveCause":  "FOCO-PERDIDO-NA-MEDICAO",
+    "inconclusiveReason":  "durante a captura de quadros (antes de parar): o primeiro plano mudou (lab em primeiro plano (premissa: o usuario abriu o app)). Esperado: HWND 0xB70572 (PID 21444, titulo \u0027Glass Lab — PoC 2.1.2 (experimental)\u0027). Obtido: HWND 0xA60530 (PID 22104, titulo \u0027PoC 2.1.3 - fundo em bandas\u0027)",
+    "appProcessesLeft":  0,
+    "status":  "Inconclusivo",
+    "finishedAt":  "2026-12-15T23:00:10.6362660-03:00"
+}

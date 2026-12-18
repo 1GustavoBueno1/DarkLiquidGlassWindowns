@@ -1,0 +1,76 @@
+﻿{
+    "startedAt":  "2026-12-15T18:40:51.3365439-03:00",
+    "expect":  "Fallback",
+    "exe":  "C:\\Users\\Gustavo\\documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe",
+    "checks":  [
+                   {
+                       "name":  "principal abre sem flags",
+                       "ok":  true,
+                       "detail":  "HWND 0x2305C6"
+                   },
+                   {
+                       "name":  "GLASS_LAB_ACRYLIC=1 sozinha nao abre a lab",
+                       "ok":  true,
+                       "detail":  "nenhuma janela da lab no processo"
+                   },
+                   {
+                       "name":  "sem flags nao ha registro [glass-lab]",
+                       "ok":  true,
+                       "detail":  "saida: \u0027\u0027"
+                   },
+                   {
+                       "name":  "referencia nao menciona acrylic",
+                       "ok":  true,
+                       "detail":  "saida: \u0027\u0027"
+                   },
+                   {
+                       "name":  "referencia valida (contraste dentro de 25% do esperado pelo padrao)",
+                       "ok":  true,
+                       "detail":  "periodo 4 px: contraste 126,48, lum 45,9 | periodo 12 px: contraste 42,84, lum 45,1 | periodo 32 px: contraste 14,28, lum 45,1"
+                   },
+                   {
+                       "name":  "principal enviada ao fundo antes de a lab ficar visivel",
+                       "ok":  true,
+                       "detail":  "principal em T=5,197s; lab visivel em T=5,486s"
+                   },
+                   {
+                       "name":  "capturou quadros suficientes",
+                       "ok":  true,
+                       "detail":  "607 quadros (~180/s), 565 com a lab visivel"
+                   },
+                   {
+                       "name":  "nenhum quadro de flash (G \u003e 100 ou B \u003c 60)",
+                       "ok":  true,
+                       "detail":  "0 quadros de 607"
+                   },
+                   {
+                       "name":  "sem desfoque (contraste \u003e= 80% da referencia)",
+                       "ok":  true,
+                       "detail":  "100% / 100% / 100%"
+                   },
+                   {
+                       "name":  "log registra o motivo do fallback",
+                       "ok":  true,
+                       "detail":  "linha do app"
+                   }
+               ],
+    "build":  19045,
+    "enableTransparency":  0,
+    "foregroundDuringPhase2":  "hwnd=1050022 classe=Tauri Window pid=23860",
+    "fase2Log":  "[glass-lab] acrylic solicitado; build: 19045; EnableTransparency: 0\n[glass-lab] acrylic NÃO aplicado (fallback: translucidez CSS): efeitos de transparência desligados no Windows (EnableTransparency = 0)",
+    "ratios":  [
+                   1,
+                   1,
+                   1
+               ],
+    "lumRatio":  1,
+    "appWasForeground":  true,
+    "appForegroundFrames":  620,
+    "framesDiscardedBeforeMainPushed":  72,
+    "frameCount":  607,
+    "foreground":  "Lab",
+    "blurObserved":  false,
+    "appProcessesLeft":  0,
+    "status":  "Aprovado",
+    "finishedAt":  "2026-12-15T18:41:22.3009032-03:00"
+}

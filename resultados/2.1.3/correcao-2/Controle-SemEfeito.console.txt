@@ -1,0 +1,59 @@
+﻿PoC 2.1.3 - teste de pixels (modo Acrylic, primeiro plano Lab, controle SemEfeito); saida em C:\Users\Gustavo\documents\liquid-glass-windows\resultados\2.1.3\correcao-2\Controle-SemEfeito
+  build=19045 EnableTransparency=1
+[2026-12-16 13:16:20.651] INFO [fundo-bandas] iniciado: PID 14844, criação 2026-12-16T16:16:20.6224882Z
+[2026-12-16 13:16:20.984] INFO [fundo-bandas] janela confirmada: HWND 0x170063C, PID 14844, classe 'WindowsForms10.Window.8.app.0.ab05f7_r10_ad1'
+Fase 0: janela principal e variavel de ambiente
+[2026-12-16 13:16:21.001] INFO [app-sem-flags] iniciado: PID 12132, criação 2026-12-16T16:16:20.9939388Z
+[2026-12-16 13:16:21.264] INFO [app-sem-flags] janela confirmada: HWND 0x2602E6, PID 12132, classe 'Tauri Window'
+  [OK ] principal abre sem flags - HWND 0x2602E6
+  [OK ] GLASS_LAB_ACRYLIC=1 sozinha nao abre a lab - nenhuma janela da lab no processo
+  [OK ] sem flags nao ha registro [glass-lab] - saida: ''
+[2026-12-16 13:16:24.302] INFO [app-sem-flags] janela confirmada: HWND 0x2602E6, PID 12132, classe 'Tauri Window'
+[2026-12-16 13:16:24.312] INFO [app-sem-flags/Dark Liquid Glass Windows] WM_CLOSE enviado ao HWND 0x2602E6
+[2026-12-16 13:16:24.953] INFO [app-sem-flags] encerrado (WM_CLOSE), código 0
+Fase 1: referencia (--glass-lab)
+[2026-12-16 13:16:24.964] INFO [app-referencia] iniciado: PID 21852, criação 2026-12-16T16:16:24.9581511Z
+[2026-12-16 13:16:25.253] INFO [app-referencia] janela confirmada: HWND 0x2E10570, PID 21852, classe 'Tauri Window'
+  primeiro plano confirmado (lab da referencia): HWND 0x2E10570 (PID 21852, titulo 'Glass Lab — PoC 2.1.2 (experimental)') [tentativa 1]
+  referencia: periodo 4 px: contraste 126,48, lum 45,9 | periodo 12 px: contraste 42,84, lum 45,1 | periodo 32 px: contraste 14,28, lum 45,1
+  referencia, bordas normal: 63:255/0,8px
+  referencia, bordas invertido: 63:-255/0,8px
+  [OK ] referencia nao menciona acrylic - saida: ''
+[2026-12-16 13:16:29.677] INFO [app-referencia] janela confirmada: HWND 0x350694, PID 21852, classe 'Tauri Window'
+[2026-12-16 13:16:29.682] INFO [app-referencia/Dark Liquid Glass Windows] WM_CLOSE enviado ao HWND 0x350694
+[2026-12-16 13:16:30.307] INFO [app-referencia] encerrado (WM_CLOSE), código 0
+  [OK ] referencia valida (contraste dentro de 25% do esperado pelo padrao) - periodo 4 px: contraste 126,48, lum 45,9 | periodo 12 px: contraste 42,84, lum 45,1 | periodo 32 px: contraste 14,28, lum 45,1
+  [OK ] referencia: degrau nitido e acompanha a inversao do fundo - normal [63:255/0,8px]
+Fase 2: --glass-lab-acrylic (esperado: Acrylic; controle: SemEfeito)
+[2026-12-16 13:16:32.651] INFO [app-controle-sem-efeito] iniciado: PID 9456, criação 2026-12-16T16:16:32.6468920Z
+[2026-12-16 13:16:32.919] INFO [app-controle-sem-efeito] janela confirmada: HWND 0x10606B8, PID 9456, classe 'Tauri Window'
+  primeiro plano confirmado (lab em primeiro plano (premissa: o usuario abriu o app)): HWND 0x10606B8 (PID 9456, titulo 'Glass Lab — PoC 2.1.2 (experimental)') [tentativa 1]
+  primeiro plano na fase 2: hwnd=17172152 classe=Tauri Window pid=9456; pid do app: 9456
+  fase 2: periodo 4 px: contraste 126,48, lum 45,9 | periodo 12 px: contraste 42,84, lum 45,1 | periodo 32 px: contraste 14,28, lum 45,1
+  fase 2, bordas normal: 63:255/0,8px
+  fase 2, bordas invertido: 63:-255/0,8px
+  o processo do app esteve em primeiro plano em 558 de 615 quadros
+  [OK ] principal enviada ao fundo antes de a lab ficar visivel - principal em T=7,674s; lab visivel em T=7,887s
+  [OK ] capturou quadros suficientes - 546 quadros (~180/s), 517 com a lab visivel
+  [OK ] nenhum quadro de flash (G > 100 ou B < 60) - 0 quadros de 546
+  [ERRO] desfoque comprovado em todas as faixas (contraste <= 50% da referencia) - 100% / 100% / 100%
+  [ERRO] assinatura (a): reducao dependente da frequencia (fina << grossa) - razao 4 px 100,0%, 32 px 100,0%; fina/grossa = 1,00; exigido <= 0,5 e grossa >= 2%
+  [ERRO] assinatura (b): degrau abrupto espalhado por varios pixels - degrau valido: 1 (normal) e 1 (invertido) de 1; menor largura 10-90%: 0,8 px e 0,8 px; exigido >= 1 valido e largura >= 8 px
+  [OK ] assinatura (c): acompanha a inversao do fundo - 0 de 1 bordas validas nao acompanharam a inversao do fundo (sinal esperado e |A_inv|/|A| em [0,5; 2])
+  [ERRO] assinatura (d): perfil diferencial (normal - invertido)/2 tem degrau espalhado - diferencial (normal - invertido)/2: degrau valido 1 de 1; amplitude 255,0; largura 10-90% 0,8 px; exigido >= 1 valido, amplitude >= 10 com o sinal do fundo e largura >= 8 px
+  [ERRO] tinta escurece (luminancia <= 85% da referencia) - 100%
+  [ERRO] log: acrylic solicitado antes de exibir - linha do app
+  [OK ] log: sem fallback - sem "NÃO aplicado" nem "falha"
+  [ERRO] desfoque completo ate 500 ms depois de a janela ficar visivel, e mantido - o desfoque nunca se manteve
+  [ERRO] efeito mantido ate o fim da captura (ultimos 20 quadros) - 20 de 20 quadros finais sem desfoque (criterio por quadro: fina <= 0,5 x grossa)
+[2026-12-16 13:16:39.974] INFO [app-controle-sem-efeito] janela confirmada: HWND 0x2506B0, PID 9456, classe 'Tauri Window'
+[2026-12-16 13:16:39.976] INFO [app-controle-sem-efeito/Dark Liquid Glass Windows] WM_CLOSE enviado ao HWND 0x2506B0
+[2026-12-16 13:16:41.120] INFO [app-controle-sem-efeito] encerrado (WM_CLOSE), código 0
+[2026-12-16 13:16:41.130] AVISO [fundo-bandas] tentativa 1: 0 janelas 'Dark Liquid Glass Windows'; WM_CLOSE não enviado
+[2026-12-16 13:16:41.131] AVISO [fundo-bandas] não encerrou com WM_CLOSE; Kill() no handle do PID 14844
+[2026-12-16 13:16:41.648] INFO [fundo-bandas] encerrado (Kill (handle próprio)), código -1
+[2026-12-16 13:16:41.650] INFO [app-sem-flags] encerrado (já encerrado), código 0
+[2026-12-16 13:16:41.651] INFO [app-referencia] encerrado (já encerrado), código 0
+[2026-12-16 13:16:41.652] INFO [app-controle-sem-efeito] encerrado (já encerrado), código 0
+CONTROLE NEGATIVO (SemEfeito): REJEITADO pela assinatura (esperado)
+Resultado: Reprovado (19 verificacoes, 8 falhas; processos do app restantes: 0). Detalhes: C:\Users\Gustavo\documents\liquid-glass-windows\resultados\2.1.3\correcao-2\Controle-SemEfeito

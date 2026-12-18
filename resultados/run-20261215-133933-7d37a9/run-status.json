@@ -1,0 +1,71 @@
+﻿{
+    "runId":  "20261215-133933-7d37a9",
+    "exitCode":  2,
+    "executionStatus":  "Incompleto",
+    "collectionExitCode":  2,
+    "cleanupExitCode":  0,
+    "reportingExitCode":  0,
+    "reportingFailures":  [
+
+                          ],
+    "aborted":  null,
+    "scenarios":  [
+                      {
+                          "scenario":  "C",
+                          "status":  "Incompleto",
+                          "reasons":  [
+                                          "cpu_app: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "cpu_webview: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "priv_app_mib: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "priv_webview_mib: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "priv_total_mib: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "procs: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "handles: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "gpu3d_app: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                                          "gpu3d_webview: 298 de 300 amostras válidas (99,3%; 2 inválidas, 0 não coletadas)",
+                                          "gpuany_webview: 298 de 300 amostras válidas (99,3%; 2 inválidas, 0 não coletadas)"
+                                      ],
+                          "runToken":  "fc52e15bc80c4dcca825b6a576b2ccab",
+                          "measureExit":  2,
+                          "zOrderAttempts":  [
+
+                                             ],
+                          "zChecksDuringCollection":  0,
+                          "zViolationsDuringCollection":  0,
+                          "zMaxCheckGapMs":  null,
+                          "cleanup":  [
+                                          {
+                                              "label":  "C-app",
+                                              "pid":  17452,
+                                              "method":  "WM_CLOSE",
+                                              "exitCode":  0,
+                                              "leftover":  [
+
+                                                           ]
+                                          }
+                                      ]
+                      }
+                  ],
+    "finalCleanup":  [
+                         {
+                             "label":  "C-app",
+                             "scenario":  "C",
+                             "pid":  17452,
+                             "creationTime":  134418263736765550,
+                             "image":  "C:\\Users\\Gustavo\\Documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 17452 encerrado (código 0)"
+                         },
+                         {
+                             "label":  "measure-C",
+                             "scenario":  "C",
+                             "pid":  436,
+                             "creationTime":  134418264348096534,
+                             "image":  "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                             "registration":  null,
+                             "result":  "já encerrado",
+                             "reason":  "processo 436 encerrado (código 2)"
+                         }
+                     ]
+}

@@ -1,0 +1,37 @@
+﻿{
+    "scenario":  "C",
+    "runToken":  "fc52e15bc80c4dcca825b6a576b2ccab",
+    "status":  "Incompleto",
+    "exitCode":  2,
+    "identityFailure":  false,
+    "reasons":  [
+                    "cpu_app: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                    "cpu_webview: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                    "priv_app_mib: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                    "priv_webview_mib: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                    "priv_total_mib: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                    "procs: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                    "handles: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                    "gpu3d_app: 299 de 300 amostras válidas (99,7%; 1 inválidas, 0 não coletadas)",
+                    "gpu3d_webview: 298 de 300 amostras válidas (99,3%; 2 inválidas, 0 não coletadas)",
+                    "gpuany_webview: 298 de 300 amostras válidas (99,3%; 2 inválidas, 0 não coletadas)"
+                ],
+    "startedAt":  "2026-12-15T13:40:35.1762476-03:00",
+    "endedAt":  "2026-12-15T13:51:43.9425816-03:00",
+    "expectedSamples":  300,
+    "collectedSamples":  300,
+    "intervalSec":  2,
+    "maxGapSec":  2.537,
+    "pdhErrorCount":  280,
+    "gpuListErrorCount":  0,
+    "app":  {
+                "pid":  17452,
+                "creationTime":  134418263736765550,
+                "imagePath":  "C:\\Users\\Gustavo\\Documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe"
+            },
+    "dwmPid":  12264,
+    "criteria":  "métricas obrigatórias: 100% das amostras previstas válidas; gpu3d_system informativa",
+    "invalidatedAfterCollection":  {
+
+                                   }
+}

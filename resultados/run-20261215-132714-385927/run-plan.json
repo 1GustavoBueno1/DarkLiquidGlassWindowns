@@ -1,0 +1,18 @@
+﻿{
+    "runId":  "20261215-132714-385927",
+    "scenarios":  [
+                      "C"
+                  ],
+    "exe":  "C:\\Users\\Gustavo\\documents\\liquid-glass-windows\\src-tauri\\target\\release\\liquid-glass-windows.exe",
+    "baselineExe":  "",
+    "durationSec":  600,
+    "warmupSec":  60,
+    "intervalSec":  2,
+    "expectedSamplesPerScenario":  300,
+    "criteria":  {
+                     "sucesso":  "relatório da coleta atual (token) coerente com o código de saída; todas as métricas obrigatórias com 100% das amostras previstas coletadas e válidas; ordem Z confirmada antes do aquecimento e imediatamente antes da coleta, e mantida em verificações suficientes durante a coleta (E0, E)",
+                     "incompleto":  "coleta concluída sem condição insegura, mas com amostras ausentes/inválidas em métrica obrigatória, ordem Z alterada durante a coleta ou verificações da ordem Z insuficientes",
+                     "falha":  "falha de identidade (código 3), processo encerrado inesperadamente, erro de execução, relatório ausente/antigo/inválido/incoerente ou ordem Z não confirmada (cancelado)",
+                     "obrigatorias":  "cenários com app: todas as métricas exceto gpu3d_system; cenário A: cpu_dwm, gpu3d_dwm, gpuany_dwm"
+                 }
+}

@@ -1,0 +1,60 @@
+﻿PoC 2.1.3 - teste de pixels (modo Acrylic, primeiro plano Taskbar, controle Nenhum); saida em C:\Users\Gustavo\documents\liquid-glass-windows\resultados\2.1.3\correcao-2\Taskbar
+  build=19045 EnableTransparency=1
+[2026-12-16 13:15:37.520] INFO [fundo-bandas] iniciado: PID 17084, criação 2026-12-16T16:15:37.4930783Z
+[2026-12-16 13:15:37.851] INFO [fundo-bandas] janela confirmada: HWND 0xF0306, PID 17084, classe 'WindowsForms10.Window.8.app.0.982596_r10_ad1'
+Fase 0: janela principal e variavel de ambiente
+[2026-12-16 13:15:37.869] INFO [app-sem-flags] iniciado: PID 7196, criação 2026-12-16T16:15:37.8613270Z
+[2026-12-16 13:15:38.129] INFO [app-sem-flags] janela confirmada: HWND 0x15068C, PID 7196, classe 'Tauri Window'
+  [OK ] principal abre sem flags - HWND 0x15068C
+  [OK ] GLASS_LAB_ACRYLIC=1 sozinha nao abre a lab - nenhuma janela da lab no processo
+  [OK ] sem flags nao ha registro [glass-lab] - saida: ''
+[2026-12-16 13:15:41.169] INFO [app-sem-flags] janela confirmada: HWND 0x15068C, PID 7196, classe 'Tauri Window'
+[2026-12-16 13:15:41.180] INFO [app-sem-flags/Dark Liquid Glass Windows] WM_CLOSE enviado ao HWND 0x15068C
+[2026-12-16 13:15:41.808] INFO [app-sem-flags] encerrado (WM_CLOSE), código 0
+Fase 1: referencia (--glass-lab)
+[2026-12-16 13:15:41.819] INFO [app-referencia] iniciado: PID 10460, criação 2026-12-16T16:15:41.8129336Z
+[2026-12-16 13:15:42.109] INFO [app-referencia] janela confirmada: HWND 0x41061E, PID 10460, classe 'Tauri Window'
+  primeiro plano confirmado (lab da referencia): HWND 0x41061E (PID 10460, titulo 'Glass Lab — PoC 2.1.2 (experimental)') [tentativa 1]
+  referencia: periodo 4 px: contraste 126,48, lum 45,9 | periodo 12 px: contraste 42,84, lum 45,1 | periodo 32 px: contraste 14,28, lum 45,1
+  referencia, bordas normal: 63:255/0,8px
+  referencia, bordas invertido: 63:-255/0,8px
+  [OK ] referencia nao menciona acrylic - saida: ''
+[2026-12-16 13:15:46.518] INFO [app-referencia] janela confirmada: HWND 0x1E066C, PID 10460, classe 'Tauri Window'
+[2026-12-16 13:15:46.523] INFO [app-referencia/Dark Liquid Glass Windows] WM_CLOSE enviado ao HWND 0x1E066C
+[2026-12-16 13:15:47.147] INFO [app-referencia] encerrado (WM_CLOSE), código 0
+  [OK ] referencia valida (contraste dentro de 25% do esperado pelo padrao) - periodo 4 px: contraste 126,48, lum 45,9 | periodo 12 px: contraste 42,84, lum 45,1 | periodo 32 px: contraste 14,28, lum 45,1
+  [OK ] referencia: degrau nitido e acompanha a inversao do fundo - normal [63:255/0,8px]
+Fase 2: --glass-lab-acrylic (esperado: Acrylic; controle: Nenhum)
+[2026-12-16 13:15:49.483] INFO [app-acrylic] iniciado: PID 15300, criação 2026-12-16T16:15:49.4770028Z
+[2026-12-16 13:15:50.010] INFO [app-acrylic] janela confirmada: HWND 0x4B068E, PID 15300, classe 'Tauri Window'
+  primeiro plano confirmado (barra de tarefas (Shell_TrayWnd)): HWND 0x10088 (PID 24364, titulo '') [tentativa 1]
+  primeiro plano na fase 2: hwnd=65672 classe=Shell_TrayWnd pid=24364; pid do app: 15300
+  fase 2: periodo 4 px: contraste 1,16, lum 33,2 | periodo 12 px: contraste 1,17, lum 35,2 | periodo 32 px: contraste 1,18, lum 33,1
+  fase 2, bordas normal: 63:56/56,9px
+  fase 2, bordas invertido: 63:-57/57,3px
+    app> [glass-lab] acrylic solicitado; build: 19045; EnableTransparency: 1
+    app> [glass-lab] acrylic solicitado ao Tauri (set_effects), antes de exibir a janela
+  o processo do app esteve em primeiro plano em 89 de 656 quadros
+  [OK ] principal enviada ao fundo antes de a lab ficar visivel - principal em T=7,650s; lab visivel em T=7,996s
+  [OK ] capturou quadros suficientes - 587 quadros (~179/s), 538 com a lab visivel
+  [OK ] nenhum quadro de flash (G > 100 ou B < 60) - 0 quadros de 587
+  [OK ] desfoque comprovado em todas as faixas (contraste <= 50% da referencia) - 1% / 3% / 8%
+  [OK ] assinatura (a): reducao dependente da frequencia (fina << grossa) - razao 4 px 0,9%, 32 px 8,2%; fina/grossa = 0,11; exigido <= 0,5 e grossa >= 2%
+  [OK ] assinatura (b): degrau abrupto espalhado por varios pixels - degrau valido: 1 (normal) e 1 (invertido) de 1; menor largura 10-90%: 56,9 px e 57,3 px; exigido >= 1 valido e largura >= 8 px
+  [OK ] assinatura (c): acompanha a inversao do fundo - 0 de 1 bordas validas nao acompanharam a inversao do fundo (sinal esperado e |A_inv|/|A| em [0,5; 2])
+  [OK ] assinatura (d): perfil diferencial (normal - invertido)/2 tem degrau espalhado - diferencial (normal - invertido)/2: degrau valido 1 de 1; amplitude 56,2; largura 10-90% 58,6 px; exigido >= 1 valido, amplitude >= 10 com o sinal do fundo e largura >= 8 px
+  [OK ] tinta escurece (luminancia <= 85% da referencia) - 75%
+  [OK ] log: acrylic solicitado antes de exibir - linha do app
+  [OK ] log: sem fallback - sem "NÃO aplicado" nem "falha"
+  [OK ] desfoque completo ate 500 ms depois de a janela ficar visivel, e mantido - 273 ms entre visivel e desfocada (e mantido ate o fim)
+  [OK ] efeito mantido ate o fim da captura (ultimos 20 quadros) - 0 de 20 quadros finais sem desfoque (criterio por quadro: fina <= 0,5 x grossa)
+[2026-12-16 13:15:57.112] INFO [app-acrylic] janela confirmada: HWND 0xD06CC, PID 15300, classe 'Tauri Window'
+[2026-12-16 13:15:57.114] INFO [app-acrylic/Dark Liquid Glass Windows] WM_CLOSE enviado ao HWND 0xD06CC
+[2026-12-16 13:15:57.733] INFO [app-acrylic] encerrado (WM_CLOSE), código 0
+[2026-12-16 13:15:57.742] AVISO [fundo-bandas] tentativa 1: 0 janelas 'Dark Liquid Glass Windows'; WM_CLOSE não enviado
+[2026-12-16 13:15:57.743] AVISO [fundo-bandas] não encerrou com WM_CLOSE; Kill() no handle do PID 17084
+[2026-12-16 13:15:58.263] INFO [fundo-bandas] encerrado (Kill (handle próprio)), código -1
+[2026-12-16 13:15:58.265] INFO [app-sem-flags] encerrado (já encerrado), código 0
+[2026-12-16 13:15:58.266] INFO [app-referencia] encerrado (já encerrado), código 0
+[2026-12-16 13:15:58.268] INFO [app-acrylic] encerrado (já encerrado), código 0
+Resultado: Aprovado (19 verificacoes, 0 falhas; processos do app restantes: 0). Detalhes: C:\Users\Gustavo\documents\liquid-glass-windows\resultados\2.1.3\correcao-2\Taskbar

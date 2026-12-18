@@ -1,0 +1,12 @@
+﻿"cenario","passo","classe","razoes","lum_rel","accent_lido","fg_confirmado","quadros","quadros_desfocados_pct","chamada_ms","ret_api","fg","topo_no_ponto","ultimo_raise"
+"L3","fg-self","SEM EFEITO","100%/100%/100%","100%","-1","True","242","0",,,"hwnd=4457858 classe=Tauri Window pid=21104","Glass Lab — PoC 2.1.2 (experimental) [0x440582]","True"
+"L3","apply3","DESFOQUE","0%/1%/24%","51%","-1",,"222","99","2,27","1","hwnd=4457858 classe=Tauri Window pid=21104","Glass Lab — PoC 2.1.2 (experimental) [0x440582]","True"
+"L3","fg-other","DESFOQUE","0%/1%/24%","51%","-1","True","244","100",,,"hwnd=6620494 classe=WindowsForms10.Window.8.app.0.18f0a59_r10_ad1 pid=13984","Glass Lab — PoC 2.1.2 (experimental) [0x440582]","True"
+"L3","fg-self","DESFOQUE","0%/1%/24%","51%","-1","True","242","100",,,"hwnd=4457858 classe=Tauri Window pid=21104","Glass Lab — PoC 2.1.2 (experimental) [0x440582]","True"
+"L3","fg-taskbar","DESFOQUE","0%/1%/24%","51%","-1","True","242","100",,,"hwnd=131216 classe=Shell_TrayWnd pid=10620","Glass Lab — PoC 2.1.2 (experimental) [0x440582]","True"
+"L3","piscada","","","","","","0","","0","","",,
+"L4","fg-other","SEM EFEITO","100%/100%/100%","100%","-1","True","242","0",,,"hwnd=6620494 classe=WindowsForms10.Window.8.app.0.18f0a59_r10_ad1 pid=13984","Glass Lab — PoC 2.1.2 (experimental) [0x58055A]","True"
+"L4","apply3","DESFOQUE","0%/1%/24%","51%","-1",,"221","100","0,02","1","hwnd=6620494 classe=WindowsForms10.Window.8.app.0.18f0a59_r10_ad1 pid=13984","Glass Lab — PoC 2.1.2 (experimental) [0x58055A]","True"
+"L4","fg-taskbar","DESFOQUE","0%/1%/24%","51%","-1","True","240","100",,,"hwnd=131216 classe=Shell_TrayWnd pid=10620","Glass Lab — PoC 2.1.2 (experimental) [0x58055A]","True"
+"L4","fg-other","DESFOQUE","0%/1%/24%","51%","-1","True","243","100",,,"hwnd=6620494 classe=WindowsForms10.Window.8.app.0.18f0a59_r10_ad1 pid=13984","Glass Lab — PoC 2.1.2 (experimental) [0x58055A]","True"
+"L4","piscada","","","","","","0","","0","","",,

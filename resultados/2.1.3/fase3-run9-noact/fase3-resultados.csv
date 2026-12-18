@@ -1,0 +1,44 @@
+﻿"cenario","passo","classe","razoes","lum_rel","accent_lido","fg_confirmado","quadros","quadros_desfocados_pct","chamada_ms","ret_api","fg","topo_no_ponto","ultimo_raise"
+"N1","showact","DESFOQUE","1%/3%/8%","309%","-1",,"221","100",,,"hwnd=5309794 classe=Static pid=3636","PoC 2.1.3 fase 3 - janela de experimento [0x510562]",""
+"N1","fg-other","DESFOQUE","1%/3%/8%","309%","-1","True","242","100",,,"hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","PoC 2.1.3 fase 3 - janela de experimento [0x510562]",""
+"N1","fg-self","DESFOQUE","1%/3%/8%","309%","-1","True","247","100",,,"hwnd=5309794 classe=Static pid=3636","PoC 2.1.3 fase 3 - janela de experimento [0x510562]",""
+"N1","fg-taskbar","DESFOQUE","1%/3%/8%","309%","-1","True","244","100",,,"hwnd=131216 classe=Shell_TrayWnd pid=10620","PoC 2.1.3 fase 3 - janela de experimento [0x510562]",""
+"N1","piscada","","","","","","0","","0","","",,
+"N2","fg-self","PLANO (opaco)","0%/0%/0%","231%","-1","True","248","100",,,"hwnd=2754026 classe=Static pid=3636","PoC 2.1.3 fase 3 - janela de experimento [0x2A05EA]",""
+"N2","apply4","DESFOQUE","1%/3%/8%","309%","-1",,"218","100","0,02","1","hwnd=2754026 classe=Static pid=3636","PoC 2.1.3 fase 3 - janela de experimento [0x2A05EA]",""
+"N2","fg-other","DESFOQUE","1%/3%/8%","309%","-1","True","245","100",,,"hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","PoC 2.1.3 fase 3 - janela de experimento [0x2A05EA]",""
+"N2","fg-self","DESFOQUE","1%/3%/8%","309%","-1","True","251","100",,,"hwnd=2754026 classe=Static pid=3636","PoC 2.1.3 fase 3 - janela de experimento [0x2A05EA]",""
+"N2","fg-taskbar","DESFOQUE","1%/3%/8%","309%","-1","True","246","100",,,"hwnd=131216 classe=Shell_TrayWnd pid=10620","PoC 2.1.3 fase 3 - janela de experimento [0x2A05EA]",""
+"N2","piscada","","","","","","0","","0","","",,
+"N3","show","DESFOQUE","1%/3%/8%","309%","-1",,"218","100",,,"hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","PoC 2.1.3 fase 3 - janela de experimento [0x27037E]",""
+"N3","fg-other","DESFOQUE","1%/3%/8%","309%","-1","True","239","100",,,"hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","PoC 2.1.3 fase 3 - janela de experimento [0x27037E]",""
+"N3","fg-taskbar","DESFOQUE","1%/3%/8%","309%","-1","True","240","100",,,"hwnd=131216 classe=Shell_TrayWnd pid=10620","PoC 2.1.3 fase 3 - janela de experimento [0x27037E]",""
+"N3","piscada","","","","","","0","","0","","",,
+"N4","showact","DESFOQUE","0%/1%/24%","282%","-1",,"228","100",,,"hwnd=2622334 classe=Static pid=3636","PoC 2.1.3 fase 3 - janela de experimento [0x28037E]",""
+"N4","fg-other","DESFOQUE","0%/1%/24%","282%","-1","True","245","100",,,"hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","PoC 2.1.3 fase 3 - janela de experimento [0x28037E]",""
+"N4","fg-self","DESFOQUE","0%/1%/24%","282%","-1","True","248","100",,,"hwnd=2622334 classe=Static pid=3636","PoC 2.1.3 fase 3 - janela de experimento [0x28037E]",""
+"N4","fg-taskbar","DESFOQUE","0%/1%/24%","282%","-1","True","246","100",,,"hwnd=131216 classe=Shell_TrayWnd pid=10620","PoC 2.1.3 fase 3 - janela de experimento [0x28037E]",""
+"N4","piscada","","","","","","0","","0","","",,
+"N5","fg-self","PLANO (opaco)","0%/0%/0%","231%","-1","True","248","100",,,"hwnd=3868102 classe=Static pid=3636","PoC 2.1.3 fase 3 - janela de experimento [0x3B05C6]",""
+"N5","apply3","DESFOQUE","0%/1%/24%","282%","-1",,"220","100","0,01","1","hwnd=3868102 classe=Static pid=3636","PoC 2.1.3 fase 3 - janela de experimento [0x3B05C6]",""
+"N5","fg-other","DESFOQUE","0%/1%/24%","282%","-1","True","244","100",,,"hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","PoC 2.1.3 fase 3 - janela de experimento [0x3B05C6]",""
+"N5","fg-self","DESFOQUE","0%/1%/24%","282%","-1","True","248","100",,,"hwnd=3868102 classe=Static pid=3636","PoC 2.1.3 fase 3 - janela de experimento [0x3B05C6]",""
+"N5","fg-taskbar","DESFOQUE","0%/1%/24%","282%","-1","True","246","100",,,"hwnd=131216 classe=Shell_TrayWnd pid=10620","PoC 2.1.3 fase 3 - janela de experimento [0x3B05C6]",""
+"N5","piscada","","","","","","0","","0","","",,
+"N6","noact","DESFOQUE","1%/3%/8%","78%","-1",,"221","100",,"0x8040118","hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","Glass Lab — PoC 2.1.2 (experimental) [0x230110]","False"
+"N6","fg-other","DESFOQUE","1%/3%/8%","78%","-1","True","238","100",,,"hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","Glass Lab — PoC 2.1.2 (experimental) [0x230110]","True"
+"N6","fg-taskbar","DESFOQUE","1%/3%/8%","78%","-1","True","241","100",,,"hwnd=131216 classe=Shell_TrayWnd pid=10620","Glass Lab — PoC 2.1.2 (experimental) [0x230110]","True"
+"N6","fg-other","DESFOQUE","1%/3%/8%","78%","-1","True","243","100",,,"hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","Glass Lab — PoC 2.1.2 (experimental) [0x230110]","True"
+"N6","piscada","","","","","","0","","0","","",,
+"N7","noact","SEM EFEITO","100%/100%/100%","100%","-1",,"221","0",,"0x8040118","hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","Glass Lab — PoC 2.1.2 (experimental) [0x73053C]","False"
+"N7","fg-other","SEM EFEITO","100%/100%/100%","100%","-1","True","241","0",,,"hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","Glass Lab — PoC 2.1.2 (experimental) [0x73053C]","True"
+"N7","apply4","DESFOQUE","1%/3%/8%","78%","-1",,"219","100","0,01","1","hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","Glass Lab — PoC 2.1.2 (experimental) [0x73053C]","True"
+"N7","fg-taskbar","DESFOQUE","1%/3%/8%","78%","-1","True","241","100",,,"hwnd=131216 classe=Shell_TrayWnd pid=10620","Glass Lab — PoC 2.1.2 (experimental) [0x73053C]","True"
+"N7","fg-other","DESFOQUE","1%/3%/8%","78%","-1","True","240","100",,,"hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","Glass Lab — PoC 2.1.2 (experimental) [0x73053C]","True"
+"N7","piscada","","","","","","0","","0","","",,
+"N8","noact","SEM EFEITO","100%/100%/100%","100%","-1",,"220","0",,"0x8040118","hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","Glass Lab — PoC 2.1.2 (experimental) [0x2C037E]","False"
+"N8","fg-other","SEM EFEITO","100%/100%/100%","100%","-1","True","238","0",,,"hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","Glass Lab — PoC 2.1.2 (experimental) [0x2C037E]","True"
+"N8","apply3","DESFOQUE","0%/1%/24%","51%","-1",,"220","100","0,01","1","hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","Glass Lab — PoC 2.1.2 (experimental) [0x2C037E]","True"
+"N8","fg-taskbar","DESFOQUE","0%/1%/24%","51%","-1","True","243","100",,,"hwnd=131216 classe=Shell_TrayWnd pid=10620","Glass Lab — PoC 2.1.2 (experimental) [0x2C037E]","True"
+"N8","fg-other","DESFOQUE","0%/1%/24%","51%","-1","True","240","100",,,"hwnd=2818636 classe=WindowsForms10.Window.8.app.0.39d101d_r10_ad1 pid=8696","Glass Lab — PoC 2.1.2 (experimental) [0x2C037E]","True"
+"N8","piscada","","","","","","0","","0","","",,
